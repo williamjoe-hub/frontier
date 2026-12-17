@@ -4,7 +4,7 @@
 
 Independent pilot for [MathDB Frontier](https://announcements.surf.caltech.edu/index.cfm?event=ViewAODetail&formType=AO_CIT&id=3020&inFrame=&type=SURF) · December 2026
 
-[Two-page research note](docs/proof-checking.pdf) · [中文简报](docs/proof-checking-zh.pdf) · [Interactive demo](demo/index.html) · [All results](results/README.md) · [Methods](docs/methods.md)
+[Interactive demo](https://williamjoe-hub.github.io/frontier/) · [Two-page research note](docs/proof-checking.pdf) · [中文简报](docs/proof-checking-zh.pdf) · [All results](results/README.md) · [Methods](docs/methods.md)
 
 A theorem can remain true after a change in assumptions even when its proof breaks. **Can a model tell which step lost its justification?**
 
@@ -42,7 +42,7 @@ Each claim contributes six inputs, four pairs with fixed assumptions and one pai
 
 ## Explore the data
 
-- Download [the self-contained HTML demo](demo/index.html) using GitHub’s **Download raw file** button, then open it in a browser. Switch between English and Chinese, compare proof pairs and inspect the effect of telling the model that a proof has a gap.
+- Open the demo in [English](https://williamjoe-hub.github.io/frontier/) or [中文](https://williamjoe-hub.github.io/frontier/#zh). Explore the union-closed family example, compare the two pairing rules and see how a hint changes the errors each model finds. An [offline HTML copy](demo/index.html) is also available.
 - Inspect the [120 coded inputs](results/decisions.csv) and [20 review labels](results/reviews.csv). The [data dictionary](docs/methods.md#data-dictionary) explains each column.
 
 To recompute and check [all result tables](results/README.md), run the following command from the repository root with Python 3.10 or newer. It uses only the standard library.
