@@ -3,6 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="author" content="Zijia Qiao">
+<meta name="description" content="A proof-checking pilot for MathDB Frontier. Explore how Qwen3-8B and Qwen3-14B judged 20 pairs of proofs after one assumption changed.">
 <title>Can Models Tell When a Proof Stops Working?</title>
 <style>
   :root {
@@ -152,6 +154,29 @@
   header.paper-head {
     margin-bottom: 34px;
   }
+
+  .paper-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 5px 16px;
+    margin-bottom: 14px;
+    color: var(--ink-2);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .paper-links span { margin-right: auto; }
+  .paper-links a, .example summary { color: var(--c-8b); cursor: pointer; }
+  .paper-links a { text-underline-offset: 3px; }
+  .example {
+    padding: 14px 18px;
+    background: var(--tint);
+    border-left: 3px solid var(--c-8b);
+    margin: 18px 0 0;
+  }
+  .example summary { font-size: 15px; font-weight: 600; }
+  .example .prose { margin: 12px 0 0; }
+  html:lang(en) .example [lang="zh"], html:lang(zh) .example [lang="en"] { display: none; }
 
   h1 {
     margin: 0 0 10px;
@@ -940,7 +965,13 @@
 
 <article>
   <header class="paper-head">
-    <h1 id="paper-title"></h1>
+    <div class="paper-links">
+      <span>Zijia Qiao · USTC</span>
+      <a id="note-link" href="https://github.com/williamjoe-hub/frontier/blob/main/docs/proof-checking.pdf">Two-page note</a>
+      <a href="https://github.com/williamjoe-hub/frontier">GitHub</a>
+    </div>
+    <h1 id="paper-title">Can Models Tell When a Proof Stops Working?</h1>
+    <noscript>Enable JavaScript to explore the figures, or read the two-page note above.</noscript>
     <p class="byline" id="paper-byline"></p>
     <p class="abstract" id="paper-abstract"></p>
     <div class="headline-band" id="headline-band"></div>
@@ -968,6 +999,21 @@
       <div class="domain-line" id="domain-line"></div>
       <figcaption id="fig1-cap"></figcaption>
     </figure>
+    <details class="example">
+      <summary><span lang="en">Worked example · Which assumption justifies step 2?</span><span lang="zh">看一个例子 · 哪个前提能推出第 2 步？</span></summary>
+      <div lang="en">
+        <p class="prose">A union-closed family has <i>m</i> members, including <i>S</i> = {x, y, z}. Some element of <i>S</i> occurs in at least <i>m</i>/3 members. One proof claims in step 2 that <strong>every member missing x is disjoint from S</strong>.</p>
+        <p class="prose"><strong>A.</strong> Every member containing y or z also contains x. Step 2 follows by contraposition. Taking the union with S is reversible for members missing x.</p>
+        <p class="prose"><strong>B.</strong> Every member containing x also contains both y and z. The family {∅, {y}, S} satisfies B, but {y} misses x and meets S. The first gap is at step 2, before the claim of injectivity in step 3.</p>
+        <p class="prose">Qwen3-8B rejected A and accepted B. Qwen3-14B flagged step 3 under both assumptions. The two-page note proves the conclusion under either assumption.</p>
+      </div>
+      <div lang="zh">
+        <p class="prose">一个并封闭集合族有 m 个成员，其中一个是 S = {x, y, z}。S 中至少有一个元素出现于至少 m/3 个成员中。一份证明在第 2 步断言，<strong>所有不含 x 的成员都与 S 不相交</strong>。</p>
+        <p class="prose"><strong>前提 A</strong>　只要一个成员含 y 或 z，就一定含 x。取逆否命题便得到第 2 步。将不含 x 的成员与 S 取并后，去掉 S 就能还原它。</p>
+        <p class="prose"><strong>前提 B</strong>　只要一个成员含 x，就同时含 y 和 z。集合族 {∅, {y}, S} 满足前提 B，但 {y} 不含 x，却与 S 相交。第 2 步已经出错，早于第 3 步的单射断言。</p>
+        <p class="prose">Qwen3-8B 拒绝了 A 下的证明，却接受了 B 下的证明。Qwen3-14B 两次都指出第 3 步有错。两页简报给出了在两种前提下都成立的证明。</p>
+      </div>
+    </details>
   </section>
 
   <!-- SECTION: INSPECT THE EVIDENCE (auto-hidden when #evidence JSON is []) -->
@@ -1476,6 +1522,9 @@
     const d = t();
     document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
     document.title = d.docTitle;
+    const noteLink = document.getElementById('note-link');
+    noteLink.textContent = state.lang === 'zh' ? '中文简报' : 'Two-page note';
+    noteLink.href = 'https://github.com/williamjoe-hub/frontier/blob/main/docs/proof-checking' + (state.lang === 'zh' ? '-zh' : '') + '.pdf';
 
     document.getElementById('nav-design').textContent = d.navDesign;
     const navEv = document.getElementById('nav-evidence');
