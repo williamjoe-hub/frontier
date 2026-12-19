@@ -1,6 +1,19 @@
-# Study design and scoring
+# Pilot design and scoring
 
-[Overview](../README.md) · [Two-page note](proof-checking.pdf) · [Results](../results/README.md) · [Analysis code](../analysis/reproduce.py)
+[Pilot results](README.md) · [Two-page note](../docs/proof-checking.pdf) · [Analysis code](reproduce.py)
+
+## Worked example
+
+Consider a finite union-closed family with *m* members, including *S* = {x, y, z}. Some element of *S* occurs in at least *m*/3 members. The proof under review asserts at step 2 that every member missing *x* must be disjoint from *S*.
+
+| Premise | Does step 2 follow? |
+|---|---|
+| A. Every member containing *y* or *z* also contains *x*. | Yes, by contraposition. For a member missing *x*, adding *S* and then removing *S* recovers the original member. |
+| B. Every member containing *x* also contains both *y* and *z*. | No. The union-closed family {∅, {y}, S} satisfies B. Its member {y} misses *x* but meets *S*. |
+
+![The reference verdict changes from valid to step 2. Qwen3-8B reverses the verdicts and Qwen3-14B flags step 3 twice.](../docs/premise-change.png)
+
+Under B, taking the union with *S* sends both ∅ and {y} to *S*. This explains the problem with the injection at step 3, but step 2 is already unsupported. [Page 1 of the note](../docs/proof-checking.pdf) gives a proof that works under both premises. This example is related to [Frankl’s union-closed sets conjecture](https://mathdb.com/p/ef932239cc80/union-closed-sets-conjecture).
 
 ## Constructing a comparison
 
@@ -45,11 +58,11 @@ One reviewer examined 20 responses to distinct flawed inputs from 18 claims, fiv
 
 A correct explanation identifies the earliest unsupported inference and gives a valid mathematical reason. A response that discusses only a later error or relies on a false assertion receives an incorrect grade. A bare step number receives the grade `absent`. The reviewer assessed the explanation independently of the final step number.
 
-Two pilot ratings (R02 and R03) received guidance before the explanation grade. The [results](../results/README.md) retain the original codes and report the counts both without those two and without the first five pilot reviews. The sample illustrates disagreements between scores. It is too small for model rankings.
+Two pilot ratings (R02 and R03) received guidance before the explanation grade. The [results](README.md) retain the original codes and report the counts both without those two and without the first five pilot reviews. The sample illustrates disagreements between scores. It is too small for model rankings.
 
 ## Data dictionary
 
-[decisions.csv](../results/decisions.csv) has one row per input. In [reviews.csv](../results/reviews.csv), use `id` to find the input and `model` plus `condition` to select the response column. For example, `14B` and `hint` select `14B_hint`.
+[decisions.csv](decisions.csv) has one row per input. In [reviews.csv](reviews.csv), use `id` to find the input and `model` plus `condition` to select the response column. For example, `14B` and `hint` select `14B_hint`.
 
 | Column | Meaning |
 |---|---|
@@ -93,8 +106,8 @@ d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785  Qwen3-8B-Q4_K_
 From the repository root, run both checks with Python 3.10+ and its standard library.
 
 ```bash
-python analysis/reproduce.py
-python -m unittest discover -s analysis -v
+python pilot/reproduce.py
+python pilot/test_reproduce.py
 ```
 
 The first command checks the input grid and review joins, recomputes the tables and compares them with the committed results. The second runs checks on synthetic edge cases and the published counts. Both work offline.

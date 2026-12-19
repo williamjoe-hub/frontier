@@ -3,7 +3,7 @@ import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 
-MODES = ("direct", "think", "high")
+MODES = ("direct", "think", "high", "high_5090")
 STATES = ("parsed", "format", "length", "timeout", "unissued")
 ROUTES = ("main", "reverse", "control", "negative")
 
@@ -24,7 +24,10 @@ def validate(rows):
     gold = {}
     for r in rows:
         key = r["claim"], r["route"], r["side"]
-        expected.remove((r["mode"], *key))
+        entry = (r["mode"], *key)
+        if entry not in expected:
+            raise ValueError("Duplicate or unknown assignment", entry)
+        expected.remove(entry)
         target, ans, alt = r["gold"], r["decision"], r["readable"]
         if target not in range(5) or gold.setdefault(key, target) != target:
             raise ValueError("Inconsistent reference", key)
@@ -40,6 +43,8 @@ def validate(rows):
             raise ValueError("Inconsistent response", key)
         for field in ("gap", "witness", "repair"):
             levels = {"correct", "partial", "wrong", "absent"} if target and received else {"NA"}
+            if target and (r["label_only"] or state == "length"):
+                levels = {"absent"}
             if r[field] not in levels:
                 raise ValueError("Invalid review", key, field)
     if expected:
@@ -48,6 +53,21 @@ def validate(rows):
         valid = sum(gold[c, route, side] == 0 for side in "AB")
         if valid != {"main": 1, "reverse": 1, "control": 2, "negative": 0}[route]:
             raise ValueError("Pair design", c, route)
+
+
+def coverage(rows):
+    """Distinguish returned responses from pairs with two usable decisions."""
+    states = Counter(r["state"] for r in rows)
+    complete = Counter(r["claim"] for r in rows
+                       if r["route"] == "main" and r["state"] == "parsed")
+    labels = sum(r["label_only"] for r in rows)
+    return dict(received=len(rows) - states["timeout"] - states["unissued"],
+                parsed=states["parsed"], label_only=labels,
+                label_with_text=states["parsed"] - labels,
+                length=states["length"], format=states["format"],
+                timeout=states["timeout"], unissued=states["unissued"],
+                complete_main=sum(n == 2 for n in complete.values()),
+                tokens=sum(r["tokens"] for r in rows))
 
 
 def score(rows, field="decision", first=False, constant=None):
@@ -77,13 +97,12 @@ def main():
     validate(rows)
     for mode in MODES:
         group = [r for r in rows if r["mode"] == mode]
-        states = Counter(r["state"] for r in group)
-        print(mode, {s: states[s] for s in STATES}, "tokens", sum(r["tokens"] for r in group))
-        print("  label only", sum(r["label_only"] for r in group),
-              "on flawed arguments", sum(r["label_only"] for r in group if r["gold"]))
+        print(mode, coverage(group))
         print("  frozen", score(group))
-        print("  first attempts", score(group, first=True))
-        print("  markup diagnostic", score(group, field="readable"))
+        if any(r["initial_loss"] for r in group):
+            print("  first attempts", score(group, first=True))
+        if any(r["state"] == "format" for r in group):
+            print("  markup diagnostic", score(group, field="readable"))
         for field in ("gap", "witness", "repair"):
             print(" ", field, dict(Counter(r[field] for r in group if r["gold"])))
     reference = [r for r in rows if r["mode"] == "direct"]

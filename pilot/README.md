@@ -1,8 +1,10 @@
-# Recomputed results
+# Pilot study · 20 claims
 
-[Study overview](../README.md) · [Methods and data dictionary](../docs/methods.md) · [Decisions](decisions.csv) · [Review labels](reviews.csv)
+[Project](../README.md) · [Worked example](methods.md#worked-example) · [Methods](methods.md) · [Decisions](decisions.csv) · [Review labels](reviews.csv)
 
-Each model answered 120 ordinary prompts. The paired scores reuse these answers. A separate hint condition adds 60 responses per model, for 360 in total.
+With the proof fixed and one premise changed, Qwen3-8B passed **2 of 20** pairs and Qwen3-14B passed **5 of 20**. A pass requires accepting the valid proof and naming the first unsupported step in the flawed version.
+
+Each model answered 120 ordinary prompts and 60 more with a hint. The pair scores reuse the ordinary responses. [Reproduce the tables](methods.md#verification).
 
 ## Unhinted judgments
 

@@ -4,7 +4,7 @@ import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 
-RESULTS = Path(__file__).resolve().parents[1] / "results"
+RESULTS = Path(__file__).resolve().parent
 MODELS = ("8B", "14B")
 MARKS = {"VALID", "I1", "I2", "I3", "I4"}
 DOMAINS = ("algebra", "graph", "number", "sets")
@@ -110,13 +110,17 @@ def report(rows, reviews):
     validate(rows, reviews)
     scores = [score(rows, m) for m in MODELS]
     lines = [
-        "# Recomputed results",
+        "# Pilot study · 20 claims",
         "",
-        "[Study overview](../README.md) · [Methods and data dictionary](../docs/methods.md) · "
+        "[Project](../README.md) · [Worked example](methods.md#worked-example) · [Methods](methods.md) · "
         "[Decisions](decisions.csv) · [Review labels](reviews.csv)",
         "",
-        "Each model answered 120 ordinary prompts. The paired scores reuse these answers. "
-        "A separate hint condition adds 60 responses per model, for 360 in total.",
+        "With the proof fixed and one premise changed, Qwen3-8B passed **2 of 20** pairs "
+        "and Qwen3-14B passed **5 of 20**. A pass requires accepting the valid proof and "
+        "naming the first unsupported step in the flawed version.",
+        "",
+        "Each model answered 120 ordinary prompts and 60 more with a hint. The pair scores "
+        "reuse the ordinary responses. [Reproduce the tables](methods.md#verification).",
     ]
 
     def table(title, entries):
@@ -169,5 +173,5 @@ if __name__ == "__main__":
     actual = report(read_csv("decisions.csv"), read_csv("reviews.csv"))
     print(actual, end="")
     require(actual == (RESULTS / "README.md").read_text(encoding="utf-8"),
-            "The recomputed tables differ from results/README.md")
-    print("\nAll tables match results/README.md.")
+            "The recomputed tables differ from pilot/README.md")
+    print("\nAll tables match pilot/README.md.")
