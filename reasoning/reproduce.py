@@ -3,7 +3,7 @@ import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 
-MODES = ("direct", "think", "high", "high_5090")
+MODES = ("direct", "think", "high", "high_5090", "deepseek_max")
 STATES = ("parsed", "format", "length", "timeout", "unissued")
 ROUTES = ("main", "reverse", "control", "negative")
 
@@ -70,6 +70,18 @@ def coverage(rows):
                 tokens=sum(r["tokens"] for r in rows))
 
 
+def by_claim(rows):
+    """Count outcomes separately for valid and flawed inputs of each proposition."""
+    groups = defaultdict(Counter)
+    for row in rows:
+        kind = "valid" if row["gold"] == 0 else "flawed"
+        counts = groups[row["claim"], kind]
+        counts["assigned"] += 1
+        counts["exact"] += row["decision"] == row["gold"]
+        counts["length"] += row["state"] == "length"
+    return {key: dict(groups[key]) for key in sorted(groups)}
+
+
 def score(rows, field="decision", first=False, constant=None):
     """One configuration. Keep every assigned input in its denominator."""
     totals = Counter()
@@ -99,6 +111,8 @@ def main():
         group = [r for r in rows if r["mode"] == mode]
         print(mode, coverage(group))
         print("  frozen", score(group))
+        for (claim, kind), counts in by_claim(group).items():
+            print(" ", claim, kind, counts)
         if any(r["initial_loss"] for r in group):
             print("  first attempts", score(group, first=True))
         if any(r["state"] == "format" for r in group):
