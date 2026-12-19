@@ -13,7 +13,8 @@ class StudyTests(unittest.TestCase):
                     "think": (1, 1, 1, 1, 4, 5, 5),
                     "high": (0, 0, 1, 0, 4, 0, 0),
                     "high_5090": (0, 0, 1, 0, 4, 1, 1),
-                    "deepseek_max": (2, 2, 3, 0, 10, 2, 2)}
+                    "deepseek_max": (2, 2, 3, 0, 10, 2, 2),
+                    "astra": (3, 4, 3, 1, 10, 6, 6)}
         self.assertEqual(set(self.groups), set(outcomes))
         for mode, expected in outcomes.items():
             group = self.groups[mode]
@@ -73,6 +74,35 @@ class StudyTests(unittest.TestCase):
                 self.assertEqual(evidence, ("absent",) * 3)
             else:
                 self.assertEqual(evidence, ("correct",) * 3)
+
+    def test_astra(self):
+        rows = self.groups["astra"]
+        self.assertEqual(coverage(rows), dict(received=16, parsed=16, label_only=0,
+                         label_with_text=16, length=None, format=0, timeout=0,
+                         unissued=0, complete_main=3, tokens=12859))
+        self.assertEqual(by_claim(rows)["C", "flawed"], dict(assigned=4, exact=4, length=None))
+        for r in rows:
+            self.assertEqual(r["decision"], r["gold"])
+            expected = "correct" if r["gold"] else "NA"
+            self.assertEqual((r["gap"], r["witness"], r["repair"]), (expected,) * 3)
+
+    def test_token_cap_applies_only_where_configured(self):
+        row = self.groups["astra"][0]
+        row["tokens"] = 38913
+        validate(self.rows)
+        row["tokens"] = 0
+        with self.assertRaises(ValueError):
+            validate(self.rows)
+        row["tokens"] = 38912
+        self.groups["deepseek_max"][0]["tokens"] = 38913
+        with self.assertRaises(ValueError):
+            validate(self.rows)
+
+    def test_no_length_inference_for_astra(self):
+        row = next(r for r in self.groups["astra"] if not r["gold"])
+        row.update(state="length", tokens=38912, decision=-1, readable=-1)
+        with self.assertRaises(ValueError):
+            validate(self.rows)
 
     def test_no_credit_for_missing_evidence(self):
         row = next(r for r in self.groups["high_5090"] if r["state"] == "length" and r["gold"])
