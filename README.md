@@ -4,13 +4,23 @@
 
 Independent pilot for [MathDB Frontier](https://announcements.surf.caltech.edu/index.cfm?event=ViewAODetail&formType=AO_CIT&id=3020&inFrame=&type=SURF) · December 2026
 
-[Interactive demo](https://williamjoe-hub.github.io/frontier/) · [Two-page research note](docs/proof-checking.pdf) · [中文简报](docs/proof-checking-zh.pdf) · [All results](results/README.md) · [Methods](docs/methods.md)
+[Five-model study](calibration/README.md) · [Interactive demo](https://williamjoe-hub.github.io/frontier/) · [Two-page research note](docs/proof-checking.pdf) · [中文简报](docs/proof-checking-zh.pdf) · [Pilot results](results/README.md) · [Pilot methods](docs/methods.md)
 
 A theorem can remain true after a change in assumptions even when its proof breaks. **Can a model tell which step lost its justification?**
 
+## Five-model follow-up · Which side of the pair improved?
+
+In a follow-up, I fitted a calibration rule to Qwen3-8B scores, then applied it to four other models. Each target was evaluated on 32 pairs that required a change of verdict across 16 development propositions. A strict success means accepting the valid proof and locating the first error in its flawed counterpart. Adding a paired loss raised strict successes from **5 to 15 out of 128 model–pair evaluations**. Eleven cases improved and one regressed.
+
+**In 10 of those 11 gains, the verifier had already found the gap.** The change was that it accepted the valid proof. The primary five-class log loss worsened from 1.803 to 1.881. A higher pair count can hide a decline in first-error localization.
+
+[Read the study and worked example](calibration/README.md) · [Methods](calibration/methods.md) · [Reproduce the comparison](calibration/README.md#reproduce)
+
+## Original 20-claim pilot
+
 I tested 20 pairs of arguments. In each pair, the conclusion and all four steps were identical. I changed one assumption and showed the two versions separately. To pass, a model had to accept the valid version, reject the flawed one and identify the first unsupported step. **Qwen3-8B passed 2 of 20 pairs. Qwen3-14B passed 5 of 20.**
 
-## A proof that depends on one implication
+### A proof that depends on one implication
 
 The example comes from a result related to [Frankl’s union-closed sets conjecture](https://mathdb.com/p/ef932239cc80/union-closed-sets-conjecture). Let a union-closed family have *m* members, one of which is *S* = {x, y, z}. Some element of *S* occurs in at least *m*/3 members.
 
@@ -25,7 +35,7 @@ The proof makes a crucial assertion at step 2. **Every member missing *x* is dis
 
 The 14B model flagged step 3 both times. Under B, taking the union with *S* does send both ∅ and {y} to *S*, but the first error is one step earlier. [Page 1 of the note](docs/proof-checking.pdf) gives the complete argument and a proof of the claim that works under either assumption.
 
-## What the scores capture
+### What the scores capture
 
 | Test | Qwen3-8B | Qwen3-14B |
 |---|---:|---:|
@@ -40,19 +50,21 @@ Each claim contributes six inputs, four pairs with fixed assumptions and one pai
 
 **Did a correct step number come with a correct explanation?** I reviewed 20 responses to flawed proofs with the model name and final verdict hidden. Nine named the correct step. Six of those explained the flaw correctly, two gave an incorrect reason and one gave no reason. The [review protocol](docs/methods.md#human-review) describes the sample and two guided pilot ratings.
 
-## Explore the data
+### Explore the pilot data
 
 - Open the demo in [English](https://williamjoe-hub.github.io/frontier/) or [中文](https://williamjoe-hub.github.io/frontier/#zh). Explore the union-closed family example, compare the two pairing rules and see how a hint changes the errors each model finds. An [offline HTML copy](demo/index.html) is also available.
 - Inspect the [120 coded inputs](results/decisions.csv) and [20 review labels](results/reviews.csv). The [data dictionary](docs/methods.md#data-dictionary) explains each column.
 
-To recompute and check [all result tables](results/README.md), run the following command from the repository root with Python 3.10 or newer. It uses only the standard library.
+To recompute and check [the pilot tables](results/README.md), run the following command from the repository root with Python 3.10 or newer. It uses only the standard library.
 
 ```bash
 python analysis/reproduce.py
 ```
 
-The release contains the worked example, decision labels and human ratings. The full question bank and verbatim model outputs remain local, so the script reproduces the scoring from recorded decisions.
+The original pilot release contains the worked example, decision labels and human ratings. The full question bank and verbatim model outputs remain local, so the script reproduces the scoring from recorded decisions.
 
 ## A next test for Frontier
+
+Can a verifier identify the assumption each inference needs? I plan to compare explicit assumption checks with direct judgments under the same query budget, including control pairs where the proof should keep its status.
 
 [Gilmer’s 1% bound](https://arxiv.org/abs/2211.09055) uses two independent uniform draws from a union-closed family. What if a proof uses the same draw twice? The union still belongs to the family, but the entropy argument requires independence. A follow-up could ask models to explain exactly where that distinction matters.
