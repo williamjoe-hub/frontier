@@ -1,24 +1,28 @@
 import unittest
-from reproduce import MODES, read_data, score, validate
+from reproduce import MODES, coverage, read_data, score, validate
 
 
 class StudyTests(unittest.TestCase):
     def setUp(self):
         self.rows = read_data()
         validate(self.rows)
-        self.groups = [[r for r in self.rows if r["mode"] == m] for m in MODES]
+        self.groups = {m: [r for r in self.rows if r["mode"] == m] for m in MODES}
 
     def test_pair_outcomes(self):
-        for group, expected in zip(self.groups, [(0, 0, 0, 0, 0, 3, 2),
-                                                  (1, 1, 1, 1, 4, 5, 5),
-                                                  (0, 0, 1, 0, 4, 0, 0)]):
+        outcomes = {"direct": (0, 0, 0, 0, 0, 3, 2),
+                    "think": (1, 1, 1, 1, 4, 5, 5),
+                    "high": (0, 0, 1, 0, 4, 0, 0),
+                    "high_5090": (0, 0, 1, 0, 4, 1, 1)}
+        self.assertEqual(set(self.groups), set(outcomes))
+        for mode, expected in outcomes.items():
+            group = self.groups[mode]
             stats = score(group)
             keys = ("main", "switch", "control", "negative", "accept", "reject", "locate")
             self.assertEqual(tuple(stats[k] for k in keys), expected)
             self.assertEqual(stats, score(group, first=True))
 
     def test_shortcuts_and_format(self):
-        direct, think, _ = self.groups
+        direct, think = self.groups["direct"], self.groups["think"]
         self.assertEqual(score(think, constant=2)["locate"], 5)
         self.assertEqual(score(think, constant=2)["main"], 0)
         self.assertEqual(score(think, constant=0)["verdict"], 10)
@@ -26,16 +30,34 @@ class StudyTests(unittest.TestCase):
         self.assertEqual((stats["main"], stats["accept"], stats["reject"]), (0, 1, 6))
 
     def test_coverage(self):
-        high = self.groups[2]
+        high = self.groups["high"]
         self.assertEqual([sum(r["state"] == s for r in high)
                           for s in ("parsed", "length", "timeout", "unissued")], [4, 4, 2, 6])
         self.assertFalse(any(r["gold"] and r["decision"] >= 0 for r in high))
-        self.assertEqual(sum(r["gap"] in {"correct", "partial", "wrong"} for r in self.rows), 6)
+        self.assertEqual(sum(r["gap"] in {"correct", "partial", "wrong"}
+                             for r in self.rows if r["mode"] != "high_5090"), 6)
+
+    def test_full_replay(self):
+        rows = self.groups["high_5090"]
+        self.assertEqual(coverage(rows), dict(received=16, parsed=5, label_only=3,
+                         label_with_text=2, length=11, format=0, timeout=0,
+                         unissued=0, complete_main=0, tokens=545865))
+        self.assertEqual(coverage(self.groups["think"])["complete_main"], 3)
+        self.assertTrue(all(r["gold"] == r["decision"] for r in rows if r["state"] == "parsed"))
+        flawed = [r for r in rows if r["gold"] and r["state"] == "parsed"]
+        self.assertEqual([(r["claim"], r["gap"], r["witness"], r["repair"])
+                          for r in flawed], [("B", "partial", "correct", "wrong")])
+
+    def test_no_credit_for_missing_evidence(self):
+        row = next(r for r in self.groups["high_5090"] if r["state"] == "length" and r["gold"])
+        row["gap"] = "correct"
+        with self.assertRaises(ValueError):
+            validate(self.rows)
 
     def test_malformed_tables(self):
         with self.assertRaises(ValueError):
             validate(self.rows[1:])
-        with self.assertRaises(KeyError):
+        with self.assertRaises(ValueError):
             validate(self.rows + self.rows[:1])
         next(r for r in self.rows if r["state"] == "length")["decision"] = 2
         with self.assertRaises(ValueError):

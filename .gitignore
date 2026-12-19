@@ -4,6 +4,15 @@ __pycache__/
 .env
 .env.*
 *.log
+*.zip
+*.partial
+*.request.json
+*.response.json
+inputs.json
+key.json
+rows.json
+send*.txt
+visible-*.txt
 *.gguf
 *.safetensors
 *.bin

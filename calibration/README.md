@@ -64,4 +64,4 @@ python calibration/test_calibration.py
 
 The first command refits the calibrators, checks all 186 configurations against the published table, prints every gained and lost pair and reruns three proposition-level bootstrap comparisons. The second checks the probability identities, training boundaries and example above.
 
-This development study uses separate scoring rules from the [original 20-claim pilot](../results/README.md). Some development items had been examined previously. The independent test set remains untouched. The release starts from anonymous numeric scores and coded labels. Question text, free-form model outputs and raw inference logs stay local. AI agents assisted with implementation and computational checks.
+This development study uses separate scoring rules from the [original 20-claim pilot](../pilot/README.md). Some development items had been examined previously. The independent test set remains untouched. The release starts from anonymous numeric scores and coded labels. AI agents assisted with implementation and computational checks.
