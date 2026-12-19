@@ -6,27 +6,20 @@ Independent student project inspired by [MathDB Frontier](https://announcements.
 
 One assumption changes. The theorem stays true and the proof text stays identical. **Can a model accept the valid version and pinpoint the first unsupported step in the other?**
 
-## A single index changes the proof
+## Both models found every gap. Did their counterexamples work?
 
-**Astra passed all 3 main pairs.** Across 16 inputs derived from three development propositions, it accepted all 10 valid proofs and located the first error in all 6 flawed ones.
+**Astra and DeepSeek Flash each identified the first error in 12/12 flawed proofs and accepted all 36 valid proofs.** The errors were evenly distributed across steps 1–4. The models also explained every gap. On closer inspection, 23 of their 24 counterexamples worked as written.
 
-In one pair, swapping two indices breaks a claim about a matrix. Astra gave a counterexample whose determinant is **0** where the proof predicts **1**, then repaired the argument by changing which index it summed over.
+In [one polynomial example](audit/examples/G.md), DeepSeek summed over three indices but used only two in the summand. That tripled a coefficient and broke a premise of its own counterexample. Deleting the extra index fixes the example and brings both witness counts to 12/12.
 
-DeepSeek-V4-Pro passed 2 of 3 main pairs. Its four missing verdicts all came from flawed versions of the same matrix argument. The runs used different generation budgets.
-
-[See the paired results](reasoning/README.md) · [Inspect the coded decisions](reasoning/decisions.csv)
-
-### Three models found the same gap. Could they fix it?
-
-Astra, DeepSeek and GPT-OSS-20B flagged step 3 of the signed-graph proof. GPT-OSS assumed extra independence to make two polynomials equal. Astra and DeepSeek showed why the polynomials can differ by a constant while their derivatives still agree.
-
-[Work through the graph example](reasoning/graph.md) · [Verify all 4,096 assignments](reasoning/verify_graph.py)
+[Read the 12-proposition audit](audit/README.md) · [Compare the signed-graph answers](audit/examples/B.md) · [Inspect the slice-rank pair](audit/examples/C.md) · [Reproduce the counts](audit/reproduce.py)
 
 ## Studies
 
 | Study | What it tests | Finding |
 |---|---|---|
-| [Reasoning and explanations](reasoning/README.md) | 3 propositions, 8 pairs | Qwen3-14B with thinking located 5/6 errors, the same count as always guessing step 2. |
+| [Counterexample audit](audit/README.md) | 12 development propositions, 24 pairs, 2 completed runs | Both models located every error. Astra supplied 12 valid counterexamples and DeepSeek Flash supplied 11. |
+| [Earlier reasoning study](reasoning/README.md) | 3 propositions, 8 pairs | Qwen3-14B with thinking located 5/6 errors, the same count as always guessing step 2. |
 | [Calibration across five models](calibration/README.md) | 128 model–pair evaluations on four transfer targets | In 10 of 11 new passes, the model had already flagged the right step. The change was accepting the valid proof. |
 | [Original pilot](pilot/README.md) | 20 claims across four domains | Qwen3-8B passed 2/20 changed-premise pairs and Qwen3-14B passed 5/20. |
 
@@ -37,10 +30,11 @@ Astra, DeepSeek and GPT-OSS-20B flagged step 3 of the signed-graph proof. GPT-OS
 Run from the repository root with Python 3.11 or newer. All checks use the standard library and work offline.
 
 ```bash
+python audit/reproduce.py
 python reasoning/reproduce.py
 python reasoning/verify_graph.py
 python calibration/reproduce.py
 python pilot/reproduce.py
 ```
 
-The public data cover development examples and coded decisions. The scripts recompute scores without calling a model. The independent test set remains sealed.
+The audit includes six complete development prompts, twelve visible answers and coded results for both completed runs. The scripts recompute scores without calling a model. The independent test set remains sealed.
