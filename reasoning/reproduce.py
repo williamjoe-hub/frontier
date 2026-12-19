@@ -3,7 +3,8 @@ import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 
-MODES = ("direct", "think", "high", "high_5090", "deepseek_max")
+MODES = ("direct", "think", "high", "high_5090", "deepseek_max", "astra")
+TOKEN_CAP = {mode: 38912 for mode in MODES if mode != "astra"}
 STATES = ("parsed", "format", "length", "timeout", "unissued")
 ROUTES = ("main", "reverse", "control", "negative")
 
@@ -33,11 +34,13 @@ def validate(rows):
             raise ValueError("Inconsistent reference", key)
         state = r["state"]
         received = state in ("parsed", "format", "length")
+        cap = TOKEN_CAP.get(r["mode"])
         if (state not in STATES or ans not in range(-1, 5) or alt not in range(-1, 5)
                 or (ans >= 0) != (state == "parsed")
                 or (ans != alt) != (state == "format")
-                or not 0 <= r["tokens"] <= 38912 or (r["tokens"] > 0) != received
-                or (state == "length" and r["tokens"] != 38912)
+                or r["tokens"] < 0 or (r["tokens"] > 0) != received
+                or (cap is not None and r["tokens"] > cap)
+                or (state == "length" and (cap is None or r["tokens"] != cap))
                 or r["label_only"] not in (0, 1) or r["initial_loss"] not in (0, 1)
                 or (r["label_only"] and state != "parsed")):
             raise ValueError("Inconsistent response", key)
@@ -64,7 +67,8 @@ def coverage(rows):
     return dict(received=len(rows) - states["timeout"] - states["unissued"],
                 parsed=states["parsed"], label_only=labels,
                 label_with_text=states["parsed"] - labels,
-                length=states["length"], format=states["format"],
+                length=states["length"] if rows[0]["mode"] in TOKEN_CAP else None,
+                format=states["format"],
                 timeout=states["timeout"], unissued=states["unissued"],
                 complete_main=sum(n == 2 for n in complete.values()),
                 tokens=sum(r["tokens"] for r in rows))
@@ -78,7 +82,10 @@ def by_claim(rows):
         counts = groups[row["claim"], kind]
         counts["assigned"] += 1
         counts["exact"] += row["decision"] == row["gold"]
-        counts["length"] += row["state"] == "length"
+        if row["mode"] in TOKEN_CAP:
+            counts["length"] += row["state"] == "length"
+        else:
+            counts["length"] = None
     return {key: dict(groups[key]) for key in sorted(groups)}
 
 

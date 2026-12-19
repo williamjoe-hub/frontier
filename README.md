@@ -6,17 +6,19 @@ Independent student project inspired by [MathDB Frontier](https://announcements.
 
 One assumption changes. The theorem stays true and the proof text stays identical. **Can a model accept the valid version and pinpoint the first unsupported step in the other?**
 
-## When did DeepSeek reach the token limit?
+## A single index changes the proof
 
-DeepSeek-V4-Pro passed **2 of 3 main pairs**. It spotted the first error in the entropy and signed-graph proofs, gave counterexamples and repaired both arguments.
+**Astra passed all 3 main pairs.** Across 16 inputs derived from three development propositions, it accepted all 10 valid proofs and located the first error in all 6 flawed ones.
 
-All four missing verdicts came from **one slice-rank proposition**. DeepSeek accepted all four valid proofs. On all four flawed versions it used the entire 38,912-token budget before giving a verdict.
+In one pair, swapping two indices breaks a claim about a matrix. Astra gave a counterexample whose determinant is **0** where the proof predicts **1**, then repaired the argument by changing which index it summed over.
+
+DeepSeek-V4-Pro passed 2 of 3 main pairs. Its four missing verdicts all came from flawed versions of the same matrix argument. The runs used different generation budgets.
 
 [See the paired results](reasoning/README.md) · [Inspect the coded decisions](reasoning/decisions.csv)
 
-### Two models found the same gap. Could they fix it?
+### Three models found the same gap. Could they fix it?
 
-Both DeepSeek and GPT-OSS-20B flagged step 3 of the signed-graph proof. GPT-OSS assumed extra independence to make two polynomials equal. DeepSeek showed why the polynomials can differ by a constant while their derivatives still agree.
+Astra, DeepSeek and GPT-OSS-20B flagged step 3 of the signed-graph proof. GPT-OSS assumed extra independence to make two polynomials equal. Astra and DeepSeek showed why the polynomials can differ by a constant while their derivatives still agree.
 
 [Work through the graph example](reasoning/graph.md) · [Verify all 4,096 assignments](reasoning/verify_graph.py)
 
