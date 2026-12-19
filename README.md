@@ -4,9 +4,15 @@
 
 Independent pilot for [MathDB Frontier](https://announcements.surf.caltech.edu/index.cfm?event=ViewAODetail&formType=AO_CIT&id=3020&inFrame=&type=SURF) · December 2026
 
-[Five-model study](calibration/README.md) · [Interactive demo](https://williamjoe-hub.github.io/frontier/) · [Two-page research note](docs/proof-checking.pdf) · [中文简报](docs/proof-checking-zh.pdf) · [Pilot results](results/README.md) · [Pilot methods](docs/methods.md)
+[Reasoning study](reasoning/README.md) · [Five-model study](calibration/README.md) · [Interactive demo](https://williamjoe-hub.github.io/frontier/) · [Two-page research note](docs/proof-checking.pdf) · [中文简报](docs/proof-checking-zh.pdf) · [Pilot results](results/README.md) · [Pilot methods](docs/methods.md)
 
 A theorem can remain true after a change in assumptions even when its proof breaks. **Can a model tell which step lost its justification?**
+
+## Does a correct step number mean the model understood the gap?
+
+In a small study of three propositions, Qwen3-14B with thinking located the first error in **5 of 6 flawed arguments**. Always guessing step 2 would also score 5/6. The model passed **1 of 3 main pairs** when it also had to accept the valid proof. In direct mode, one answer identified the right step and then proposed a counterexample that violated a probability bound.
+
+GPT-OSS-20B at high reasoning effort returned four final answers, all on valid inputs. No flawed input received a scoreable verdict. The [reasoning study](reasoning/README.md) separates missing answers, formatting failures and mathematical errors, with [coded decisions](reasoning/decisions.csv) and [offline scoring](reasoning/README.md#reproduce).
 
 ## Five-model follow-up · Which side of the pair improved?
 
@@ -67,4 +73,4 @@ The original pilot release contains the worked example, decision labels and huma
 
 Can a verifier identify the assumption each inference needs? I plan to compare explicit assumption checks with direct judgments under the same query budget, including control pairs where the proof should keep its status.
 
-[Gilmer’s 1% bound](https://arxiv.org/abs/2211.09055) uses two independent uniform draws from a union-closed family. What if a proof uses the same draw twice? The union still belongs to the family, but the entropy argument requires independence. A follow-up could ask models to explain exactly where that distinction matters.
+The next development round should balance the first-error positions and check that a model can give a verdict, a counterexample and a repair within its generation budget.
