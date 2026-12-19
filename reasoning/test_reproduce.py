@@ -1,5 +1,5 @@
 import unittest
-from reproduce import MODES, coverage, read_data, score, validate
+from reproduce import MODES, by_claim, coverage, read_data, score, validate
 
 
 class StudyTests(unittest.TestCase):
@@ -12,7 +12,8 @@ class StudyTests(unittest.TestCase):
         outcomes = {"direct": (0, 0, 0, 0, 0, 3, 2),
                     "think": (1, 1, 1, 1, 4, 5, 5),
                     "high": (0, 0, 1, 0, 4, 0, 0),
-                    "high_5090": (0, 0, 1, 0, 4, 1, 1)}
+                    "high_5090": (0, 0, 1, 0, 4, 1, 1),
+                    "deepseek_max": (2, 2, 3, 0, 10, 2, 2)}
         self.assertEqual(set(self.groups), set(outcomes))
         for mode, expected in outcomes.items():
             group = self.groups[mode]
@@ -35,7 +36,7 @@ class StudyTests(unittest.TestCase):
                           for s in ("parsed", "length", "timeout", "unissued")], [4, 4, 2, 6])
         self.assertFalse(any(r["gold"] and r["decision"] >= 0 for r in high))
         self.assertEqual(sum(r["gap"] in {"correct", "partial", "wrong"}
-                             for r in self.rows if r["mode"] != "high_5090"), 6)
+                             for r in self.rows if r["mode"] in ("direct", "think", "high")), 6)
 
     def test_full_replay(self):
         rows = self.groups["high_5090"]
@@ -47,6 +48,31 @@ class StudyTests(unittest.TestCase):
         flawed = [r for r in rows if r["gold"] and r["state"] == "parsed"]
         self.assertEqual([(r["claim"], r["gap"], r["witness"], r["repair"])
                           for r in flawed], [("B", "partial", "correct", "wrong")])
+
+    def test_deepseek_coverage(self):
+        rows = self.groups["deepseek_max"]
+        self.assertEqual(coverage(rows), dict(received=16, parsed=12, label_only=0,
+                         label_with_text=12, length=4, format=0, timeout=0,
+                         unissued=0, complete_main=2, tokens=357444))
+        self.assertEqual(score(rows)["verdict"], 12)
+        groups = by_claim(rows)
+        for claim in "AB":
+            self.assertEqual(groups[claim, "valid"], dict(assigned=3, exact=3, length=0))
+            self.assertEqual(groups[claim, "flawed"], dict(assigned=1, exact=1, length=0))
+        self.assertEqual(groups["C", "valid"], dict(assigned=4, exact=4, length=0))
+        self.assertEqual(groups["C", "flawed"], dict(assigned=4, exact=0, length=4))
+        self.assertEqual(sum(r["state"] == "length" for r in rows if r["route"] == "main"), 1)
+
+    def test_deepseek_evidence(self):
+        rows = self.groups["deepseek_max"]
+        for r in rows:
+            evidence = (r["gap"], r["witness"], r["repair"])
+            if r["gold"] == 0:
+                self.assertEqual(evidence, ("NA",) * 3)
+            elif r["claim"] == "C":
+                self.assertEqual(evidence, ("absent",) * 3)
+            else:
+                self.assertEqual(evidence, ("correct",) * 3)
 
     def test_no_credit_for_missing_evidence(self):
         row = next(r for r in self.groups["high_5090"] if r["state"] == "length" and r["gold"])

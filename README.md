@@ -6,15 +6,19 @@ Independent student project inspired by [MathDB Frontier](https://announcements.
 
 One assumption changes. The theorem stays true and the proof text stays identical. **Can a model accept the valid version and pinpoint the first unsupported step in the other?**
 
-## A model found the gap. Could it fix the proof?
+## When did DeepSeek reach the token limit?
 
-GPT-OSS-20B correctly flagged step 3 and constructed a graph that refuted it. To repair the proof, the model assumed that all edge signs were independent. The problem guaranteed independence only after deleting a vertex.
+DeepSeek-V4-Pro passed **2 of 3 main pairs**. It spotted the first error in the entropy and signed-graph proofs, gave counterexamples and repaired both arguments.
 
-We tested the repair on the model’s own graph. The two polynomials it claimed were equal can differ by **+4 or −4**. Their derivatives still agree, exactly as the theorem requires.
+All four missing verdicts came from **one slice-rank proposition**. DeepSeek accepted all four valid proofs. On all four flawed versions it used the entire 38,912-token budget before giving a verdict.
 
-[See the counterexample and repair](reasoning/graph.md) · [Verify all 4,096 assignments](reasoning/verify_graph.py)
+[See the paired results](reasoning/README.md) · [Inspect the coded decisions](reasoning/decisions.csv)
 
-In the [full GPT-OSS-20B run](reasoning/README.md), **11 of 16 responses reached the token limit before giving a verdict**. The other five gave the right labels, but only two included explanations. None of the three main pairs had a verdict on both sides.
+### Two models found the same gap. Could they fix it?
+
+Both DeepSeek and GPT-OSS-20B flagged step 3 of the signed-graph proof. GPT-OSS assumed extra independence to make two polynomials equal. DeepSeek showed why the polynomials can differ by a constant while their derivatives still agree.
+
+[Work through the graph example](reasoning/graph.md) · [Verify all 4,096 assignments](reasoning/verify_graph.py)
 
 ## Studies
 

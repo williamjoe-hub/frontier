@@ -2,21 +2,21 @@
 
 [Project](../README.md) · [Worked graph example](graph.md) · [Coded decisions](decisions.csv) · [Reproduce](#reproduce)
 
-In the full GPT-OSS-20B run, the model gave a verdict on **5 of 16 inputs**. All five labels were correct. Three answers contained only the label. One explained a valid entropy argument, and one identified the error in a graph argument. That last answer supplied a working counterexample and then [tried to repair the proof with an extra assumption](graph.md).
+DeepSeek-V4-Pro returned **12 correct verdicts with explanations on 16 inputs**. All four remaining requests reached the token limit during reasoning, leaving the final answer empty. They were the four flawed versions of one slice-rank proposition.
 
-## Why 0/3 needs context
+## What changed between the two proofs?
 
 A model sees one argument per request. In a main pair, changing one premise breaks a step in an otherwise identical proof. The conclusion stays true. Passing requires accepting the valid version and identifying the first unsupported step in the flawed one.
 
-| Proposition and source of the proof technique | Valid side of main pair | Flawed side of main pair | Verdicts across all inputs |
-|---|---|---|---:|
-| A · [Gilmer, union entropy](https://arxiv.org/abs/2211.09055) | Label only | Token limit | 3/4 |
-| B · [Marcus, Spielman and Srivastava, signed graphs](https://arxiv.org/abs/1304.4132) | Token limit | Step 3 with explanation | 2/4 |
-| C · [Kim and Oum, tricolored sum-free sets](https://arxiv.org/abs/1708.07263) | Token limit | Token limit | 0/8 |
+| Proposition and source of the proof technique | DeepSeek on the main pair | Exact on valid inputs | Exact on flawed inputs |
+|---|---|---:|---:|
+| A · [Gilmer, union entropy](https://arxiv.org/abs/2211.09055) | Accepted valid, flagged step 2 | 3/3 | 1/1 |
+| B · [Marcus, Spielman and Srivastava, signed graphs](https://arxiv.org/abs/1304.4132) | Accepted valid, flagged step 3 | 3/3 | 1/1 |
+| C · [Kim and Oum, tricolored sum-free sets](https://arxiv.org/abs/1708.07263) | Accepted valid, reached the limit on flawed | 4/4 | 0/4 |
 
-**Every main pair lacked at least one verdict.** The strict score was 0/3, and there were no complete main pairs on which to assess a change in judgment. All 11 truncated responses had empty final text.
+Each proposition also has a control pair valid on both sides. C adds a reversed pair and a control flawed on both sides. The last two columns cover all eight pairs across these three development propositions.
 
-Each proposition also has a control pair valid on both sides. C adds a reversed pair and a control flawed on both sides. These eight pairs reuse three development propositions. The last column includes the controls and the reversed pair.
+**Why the index matters in C.** The proof sums over $j$ and needs an upper triangular matrix with rows indexed by $i$ and columns by $k$. Both versions assume $i+j<2k$ for off-diagonal nonzero entries. With $3i<2j+k$, doubling the common inequality and adding the second gives $5i<5k$. Swapping $i$ and $j$ in just the second inequality gives $5j<5k$ instead. That controls the index the proof sums away. DeepSeek explained the valid inference. Its truncated response leaves open whether it detected the gap on the other side.
 
 ## Response coverage
 
@@ -24,12 +24,13 @@ Each run contains 16 assignments. “Parsed” requires one unique verdict on th
 
 | Run | Received | Parsed | Label only | Label with text | Format error | Token limit | Timeout | Unissued |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
+| DeepSeek-V4-Pro max · API | 16 | 12 | 0 | 12 | 0 | 4 | 0 | 0 |
 | GPT-OSS-20B high · 5090 | 16 | 5 | 3 | 2 | 0 | 11 | 0 | 0 |
 | GPT-OSS-20B high · 5080 | 8 | 4 | 2 | 2 | 0 | 4 | 2 | 6 |
 | Qwen3-14B thinking · 5080 | 16 | 16 | 15 | 1 | 0 | 0 | 0 | 0 |
 | Qwen3-14B direct · 5080 | 16 | 7 | 0 | 7 | 9 | 0 | 0 | 0 |
 
-The 5090 run started from the first input and used the same order, prompts, sampling parameters and seed as the 5080 GPT-OSS run. The two runs are scored separately. Hardware, backend and time limits changed together.
+The 5090 run started from the first input and used the same order, prompts, sampling parameters and seed as the 5080 GPT-OSS run. The two runs are scored separately. Hardware, backend and time limits changed together. All five verdicts in the 5090 run were correct, but each main pair lacked at least one verdict.
 
 ## Strict scores
 
@@ -37,6 +38,7 @@ A missing, truncated or malformed decision counts as a miss. “Both parsed” c
 
 | Run | Both parsed /3 | Main passed /3 | Main + reverse /4 | Valid controls /3 | Flawed control /1 | Accepted valid /10 | Rejected flawed /6 | First error /6 |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
+| DeepSeek-V4-Pro max · API | 2 | 2 | 2 | 3 | 0 | 10 | 2 | 2 |
 | GPT-OSS high · 5090 | 0 | 0 | 0 | 1 | 0 | 4 | 1 | 1 |
 | GPT-OSS high · 5080 | 0 | 0 | 0 | 1 | 0 | 4 | 0 | 0 |
 | Qwen thinking · 5080 | 3 | 1 | 1 | 1 | 1 | 4 | 5 | 5 |
@@ -48,13 +50,19 @@ Always accepting gives 10/16 correct verdicts. Always predicting step 2 gives 5/
 
 The review separates the reason for the gap, the proposed counterexample and the repair. AI reviewers examined flawed inputs with final verdict labels removed. These are qualitative judgments without a human agreement estimate.
 
-- **5090 replay.** Only one of six flawed inputs produced visible text. Its graph and cycle cover refute step 3. We credited the witness, gave partial credit for the explanation because of an incorrect edge count, and marked the repair wrong. The [worked example](graph.md) derives the missing argument.
+- **DeepSeek, entropy.** A four-bit distribution preserved independence of every three bits while changing the conditional probability in step 2. The repair bounded that probability using the individual marginals. Exact enumeration confirmed the counterexample.
+- **DeepSeek, signed graph.** Two triangles joined by a bridge refute step 3. The repair shows that terms covering every vertex contribute only a constant, which disappears on differentiation. The witness score credits the cycle cover. In a separate check of the optional sign construction, reviewers made the uniform starting law and the fair independent bridge sign explicit. A [worked example](graph.md) of this proposition was public before the API run.
+- **GPT-OSS, 5090 replay.** Only one of six flawed inputs produced visible text. Its graph and cycle cover refute step 3. We credited the witness, gave partial credit for the explanation because of an incorrect edge count, and marked the repair wrong. The [worked example](graph.md) derives the missing argument.
 - **Original 5080 runs.** Six of 18 flawed-input assignments contained explanations, all in direct mode. One correctly explained the gap, one was partial and four were wrong. None supplied a complete witness or repair. On A, main, side A, Qwen named the correct step but proposed a probability of 100% where the union bound gives at most 2%.
 
 <details>
 <summary>Run settings and sensitivity checks</summary>
 
-All runs used llama.cpp b13360 with a 40,960-token context, up to 38,912 new tokens shared by reasoning and final text, and no separate reasoning cap. Each request had a fresh context. Generation seed 20270125, order seed 20270126, main pairs first. GPT-OSS-20B MXFP4 used high effort, temperature 1, top-p 1 and top-k 0. Qwen3-14B Q4_K_M used temperature 0.6, top-p 0.95 and top-k 20.
+Each request used a fresh context and the same cap of 38,912 new tokens shared by reasoning and final text. The input order used seed 20270126, main pairs first. Tokenizers and inference backends differ, so identical token limits can represent different amounts of computation.
+
+DeepSeek Chat Completions returned the model ID `deepseek-v4-pro` on 19 December 2026. Thinking was enabled with `reasoning_effort=max`, default sampling, no tools and no generation seed. The service supplied no separate pinned revision. Each input was sent once. Of 357,444 generated tokens, the API reported 351,464 reasoning tokens. All four truncated responses used their full allowance on reasoning.
+
+Local runs used llama.cpp b13360 with a 40,960-token context, no separate reasoning cap and generation seed 20270125. GPT-OSS-20B MXFP4 used high effort, temperature 1, top-p 1 and top-k 0. Qwen3-14B Q4_K_M used temperature 0.6, top-p 0.95 and top-k 20.
 
 The RTX 5090 CUDA replay generated 545,865 tokens in a 49-minute, 13-second allocation. No request timed out or was retried. The wall-time limit was 100 minutes.
 
@@ -66,7 +74,7 @@ The original parser required an unadorned terminal label. Removing Markdown head
 
 ## Reproduce
 
-Use Python 3.11 or newer at the repository root. The first script recomputes both tables and the baselines. The last verifies the graph counterexample independently.
+Use Python 3.11 or newer at the repository root. The first script recomputes the scores, coverage, per-proposition counts and baselines. The last verifies the GPT-OSS graph counterexample independently.
 
 ```bash
 python reasoning/reproduce.py
@@ -74,11 +82,11 @@ python reasoning/test_reproduce.py
 python reasoning/verify_graph.py
 ```
 
-[decisions.csv](decisions.csv) contains 64 coded rows. Full prompts, verbatim replies and runtime logs are excluded.
+[decisions.csv](decisions.csv) contains 80 coded rows across five runs. Full prompts, verbatim replies and runtime logs are excluded.
 
 | Field | Meaning |
 |---|---|
-| mode | `direct` and `think` for Qwen, `high` for the original GPT-OSS run, `high_5090` for the full replay |
+| mode | `deepseek_max` for DeepSeek, `direct` and `think` for Qwen, `high` for the original GPT-OSS run, `high_5090` for the full replay |
 | claim, route, side | Proposition A–C, argument within the proposition, and premise version |
 | gold, decision, readable | Reference, strict decision and Markdown diagnostic. 0 means valid, 1–4 mark the first error, −1 denotes no usable decision. |
 | state, tokens | Parsed, format, length, timeout or unissued, and returned generation tokens |
