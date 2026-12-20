@@ -1,0 +1,2185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="author" content="Zijia Qiao">
+<meta name="description" content="A proof-checking pilot for MathDB Frontier. Explore how Qwen3-8B and Qwen3-14B judged 20 pairs of proofs after one assumption changed.">
+<title>Can Models Tell When a Proof Stops Working?</title>
+<style>
+  :root {
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --tint: #f4f2ec;
+    --rule: #e3dfd6;
+    --rule-strong: #c8c2b5;
+
+    --ink: #15171c;
+    --ink-2: #3f4552;
+    --ink-3: #6c727f;
+
+    /* Print-restrained, colorblind-safe palette */
+    --c-8b: #2f5a84;
+    --c-8b-soft: #e9f0f6;
+    --c-14b: #9e5218;
+    --c-14b-soft: #f7ece3;
+
+    --c-valid: #1c5f52;
+    --c-valid-soft: #e6f2ef;
+    --c-valid-line: #a9cfc7;
+
+    --c-invalid: #a83a2a;
+    --c-invalid-soft: #faeae7;
+    --c-invalid-line: #e4b5ae;
+
+    --c-gain: #277d55;
+    --c-gain-soft: #e6f4ec;
+
+    --c-switch: #865d10;
+    --c-switch-soft: #f9f1df;
+    --c-switch-line: #dfca98;
+
+    --c-stone: #cdc8bc;
+    --c-stone-soft: #eeebe4;
+
+    --serif: Georgia, "Times New Roman", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", serif;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --measure: 840px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15.5px;
+    line-height: 1.66;
+    overflow-x: clip;
+    counter-reset: sec;
+  }
+
+  .hidden { display: none !important; }
+  .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+  /* Minimal sticky top bar */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: rgba(250, 249, 246, 0.94);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .topbar-inner {
+    max-width: var(--measure);
+    margin: 0 auto;
+    padding: 9px 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .toc {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .toc a {
+    text-decoration: none;
+    color: var(--ink-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    transition: color 0.15s ease;
+    white-space: nowrap;
+  }
+
+  .toc a:hover, .toc a:focus-visible {
+    color: var(--ink);
+    outline: none;
+  }
+
+  .lang-switch {
+    display: inline-flex;
+    border: 1px solid var(--rule-strong);
+    border-radius: 999px;
+    padding: 1px;
+    background: var(--tint);
+    flex-shrink: 0;
+  }
+
+  .lang-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+
+  .lang-switch button[aria-pressed="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--c-8b);
+    outline-offset: 2px;
+  }
+
+  /* Main article column */
+  article {
+    max-width: var(--measure);
+    margin: 0 auto;
+    padding: 34px 22px 68px;
+  }
+
+  /* Paper header */
+  header.paper-head {
+    margin-bottom: 34px;
+  }
+
+  .paper-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 5px 16px;
+    margin-bottom: 14px;
+    color: var(--ink-2);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .paper-links span { margin-right: auto; }
+  .paper-links a, .example summary { color: var(--c-8b); cursor: pointer; }
+  .paper-links a { text-underline-offset: 3px; }
+  .example {
+    padding: 14px 18px;
+    background: var(--tint);
+    border-left: 3px solid var(--c-8b);
+    margin: 18px 0 0;
+  }
+  .example summary { font-size: 15px; font-weight: 600; }
+  .example .prose { margin: 12px 0 0; }
+  html:lang(en) .example [lang="zh"], html:lang(zh) .example [lang="en"] { display: none; }
+
+  h1 {
+    margin: 0 0 10px;
+    font-family: var(--serif);
+    font-size: clamp(25px, 3.8vw, 35px);
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+
+  .byline {
+    font-size: 13.5px;
+    color: var(--ink-3);
+    margin: 0 0 16px;
+  }
+
+  .abstract {
+    margin: 0 0 22px;
+    font-size: 16px;
+    line-height: 1.68;
+    color: var(--ink-2);
+    max-width: 72ch;
+  }
+
+  /* Publication-style headline strip (no KPI card soup) */
+  .headline-band {
+    border-top: 2px solid var(--ink);
+    border-bottom: 1px solid var(--rule-strong);
+    padding: 13px 0;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .hb-item {
+    min-width: 0;
+    padding-right: 10px;
+    border-right: 1px solid var(--rule);
+  }
+
+  .hb-item:last-child { border-right: 0; padding-right: 0; }
+
+  .hb-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--ink-3);
+    line-height: 1.3;
+    margin-bottom: 5px;
+  }
+
+  .hb-vals {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13.5px;
+    line-height: 1.3;
+  }
+
+  .hb-vals .row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .hb-vals .mtag {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+
+  .hb-vals strong { font-weight: 700; color: var(--ink); }
+  .hb-vals small { color: var(--ink-3); font-size: 11.5px; }
+
+  .c8 { color: var(--c-8b); }
+  .c14 { color: var(--c-14b); }
+  .cval { color: var(--c-valid); }
+  .cinv { color: var(--c-invalid); }
+
+  .band-note {
+    margin: 7px 0 0;
+    font-size: 12px;
+    color: var(--ink-3);
+    line-height: 1.45;
+  }
+
+  /* Sections with automatic numbering (handles hidden evidence cleanly) */
+  section.sec {
+    margin-top: 40px;
+    scroll-margin-top: 60px;
+    counter-increment: sec;
+  }
+
+  section.sec.hidden {
+    counter-increment: none;
+  }
+
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    border-bottom: 1px solid var(--rule);
+    padding-bottom: 6px;
+    margin-bottom: 14px;
+  }
+
+  h2 {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: clamp(19px, 2.5vw, 23px);
+    line-height: 1.28;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  h2::before {
+    content: counter(sec) ". ";
+    font-family: var(--mono);
+    font-size: 0.8em;
+    font-weight: 700;
+    color: var(--ink-3);
+    margin-right: 4px;
+  }
+
+  h3 {
+    margin: 0 0 8px;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  p.prose {
+    margin: 0 0 14px;
+    color: var(--ink-2);
+    max-width: 74ch;
+  }
+
+  p.prose strong { color: var(--ink); font-weight: 600; }
+
+  /* Figure container */
+  figure.fig {
+    margin: 18px 0 20px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 8px;
+    padding: 18px 20px;
+  }
+
+  figcaption {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--rule);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+
+  figcaption strong { color: var(--ink-2); }
+
+  .fig-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+
+  .fig-label {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  /* Restrained segmented control */
+  .seg {
+    display: inline-flex;
+    background: var(--tint);
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 2px;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: var(--sans);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+    white-space: nowrap;
+  }
+
+  .seg button[aria-pressed="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .seg button:hover:not([aria-pressed="true"]) { color: var(--ink); }
+
+  .svg-wrap { width: 100%; }
+  .svg-wrap svg { display: block; width: 100%; height: auto; }
+
+  .domain-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+  }
+
+  .domain-line span.dchip {
+    background: var(--tint);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+
+  /* Evidence Viewer */
+  .ev-box {
+    background: var(--surface);
+    border: 1px solid var(--rule-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    margin: 14px 0 8px;
+  }
+
+  .ev-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--rule);
+    background: var(--tint);
+    overflow-x: auto;
+  }
+
+  .ev-tab {
+    flex: 1 1 0;
+    min-width: 200px;
+    border: 0;
+    border-right: 1px solid var(--rule);
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    padding: 11px 16px;
+    text-align: left;
+    cursor: pointer;
+    color: var(--ink-2);
+    font-family: var(--sans);
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+
+  .ev-tab:last-child { border-right: 0; }
+  .ev-tab:hover:not([aria-selected="true"]) { background: rgba(255,255,255,0.55); color: var(--ink); }
+
+  .ev-tab[aria-selected="true"] {
+    background: var(--surface);
+    color: var(--ink);
+    border-bottom-color: var(--ink);
+  }
+
+  .ev-tab-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    margin-bottom: 2px;
+  }
+
+  .ev-tab-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.35;
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .ev-body {
+    padding: 18px 20px;
+  }
+
+  .ev-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+
+  .ev-title {
+    margin: 0;
+    font-family: var(--serif);
+    font-size: 17.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+
+  .ev-pills {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .pill {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--rule);
+    background: var(--tint);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+
+  .pill.mono { font-family: var(--mono); font-size: 11px; }
+  .pill.hinted { background: var(--c-switch-soft); border-color: var(--c-switch-line); color: var(--c-switch); }
+  .pill.match { background: var(--c-valid-soft); border-color: var(--c-valid-line); color: var(--c-valid); }
+  .pill.miss { background: var(--c-invalid-soft); border-color: var(--c-invalid-line); color: var(--c-invalid); }
+
+  .ev-stmt-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--tint);
+    border-radius: 6px;
+    margin-bottom: 14px;
+  }
+
+  .ev-field-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-3);
+    margin-bottom: 3px;
+  }
+
+  .ev-field-val {
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .ev-steps {
+    list-style: none;
+    margin: 0 0 16px;
+    padding: 0;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .ev-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 14px;
+    line-height: 1.55;
+    background: var(--surface);
+  }
+
+  .ev-step:last-child { border-bottom: 0; }
+
+  .ev-step.is-ref {
+    background: var(--c-invalid-soft);
+    box-shadow: inset 3px 0 0 var(--c-invalid);
+  }
+
+  .ev-snum {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink-3);
+    width: 18px;
+    flex-shrink: 0;
+    padding-top: 1px;
+  }
+
+  .ev-step.is-ref .ev-snum { color: var(--c-invalid); }
+
+  .ev-stext {
+    flex: 1;
+    min-width: 0;
+    color: var(--ink);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .ev-stags {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    flex-shrink: 0;
+    padding-top: 1px;
+  }
+
+  .ptr {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+
+  .ptr.ref { background: var(--c-invalid); color: #fff; }
+  .ptr.p8 { background: var(--c-8b-soft); border-color: #bfd2e4; color: var(--c-8b); }
+  .ptr.p14 { background: var(--c-14b-soft); border-color: #e4c4ab; color: var(--c-14b); }
+
+  .ev-answers {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .ev-ans {
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    background: var(--surface);
+  }
+
+  .ev-ans-head {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--rule);
+    background: #f9f8f4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ev-ans-model {
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .ev-ans-raw {
+    margin: 0;
+    padding: 11px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--ink-2);
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    max-height: 290px;
+    overflow-y: auto;
+    background: var(--surface);
+  }
+
+  .ev-ans-raw.expanded { max-height: none; }
+
+  .ev-ans-foot {
+    padding: 5px 12px;
+    border-top: 1px solid var(--rule);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--ink-3);
+    background: #fcfbf8;
+  }
+
+  .link-btn {
+    border: 0;
+    background: transparent;
+    color: var(--c-8b);
+    font-family: var(--sans);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 4px;
+  }
+
+  .link-btn:hover { text-decoration: underline; }
+
+  .ev-analysis {
+    padding: 11px 14px;
+    border-left: 3px solid var(--ink-2);
+    background: var(--tint);
+    border-radius: 0 6px 6px 0;
+    font-size: 13.5px;
+    line-height: 1.58;
+    color: var(--ink-2);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  /* Results figure (Figure 2) */
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    margin-bottom: 10px;
+  }
+
+  .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+
+  .res-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .sub-panel {
+    background: #fbfaf7;
+    border: 1px solid var(--rule);
+    border-radius: 6px;
+    padding: 13px 14px;
+  }
+
+  .sub-panel-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 8px;
+  }
+
+  /* Hinted control (Figure 3) */
+  .ctrl-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .ctrl-grid.side {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ribbon { cursor: pointer; transition: opacity 0.18s ease; }
+  .ribbon.dim { opacity: 0.12 !important; }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .chip {
+    border: 1px solid var(--rule-strong);
+    background: var(--surface);
+    color: var(--ink-2);
+    font-family: var(--sans);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.14s ease;
+  }
+
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+  .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .chip[data-cat="both"][aria-pressed="true"] { background: var(--c-valid); border-color: var(--c-valid); }
+  .chip[data-cat="gained"][aria-pressed="true"] { background: var(--c-gain); border-color: var(--c-gain); }
+  .chip[data-cat="lost"][aria-pressed="true"] { background: var(--c-invalid); border-color: var(--c-invalid); }
+  .chip[data-cat="neither"][aria-pressed="true"] { background: #6e695f; border-color: #6e695f; }
+
+  .mat {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 4px;
+    font-size: 12px;
+    table-layout: fixed;
+  }
+
+  .mat th {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-3);
+    padding: 3px;
+    text-align: center;
+  }
+
+  .mat th.rh { text-align: right; padding-right: 6px; }
+
+  .mc {
+    border-radius: 5px;
+    padding: 8px 4px;
+    text-align: center;
+    cursor: pointer;
+    border: 1.5px solid transparent;
+    transition: opacity 0.16s ease, border-color 0.14s ease;
+  }
+
+  .mc.active { border-color: var(--ink); }
+  .mc.dim { opacity: 0.28; }
+  .mc.both { background: var(--c-valid-soft); color: var(--c-valid); }
+  .mc.gained { background: var(--c-gain-soft); color: var(--c-gain); }
+  .mc.lost { background: var(--c-invalid-soft); color: var(--c-invalid); }
+  .mc.neither { background: var(--c-stone-soft); color: #4a463f; }
+  .mc .b { display: block; font-family: var(--mono); font-size: 16px; font-weight: 700; line-height: 1.2; }
+  .mc .s { display: block; font-size: 10.5px; }
+
+  .mt {
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--ink-2);
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    padding: 6px 4px;
+  }
+
+  .ctrl-note {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--ink-2);
+    padding: 9px 12px;
+    background: var(--tint);
+    border-radius: 5px;
+  }
+
+  .ctrl-note strong { color: var(--ink); }
+
+  /* Methods table */
+  .table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin: 14px 0 18px;
+  }
+
+  table.ptable {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+    min-width: 560px;
+    border-top: 2px solid var(--ink);
+    border-bottom: 1.5px solid var(--ink);
+  }
+
+  table.ptable th, table.ptable td {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--rule);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  table.ptable thead th {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--ink);
+    border-bottom: 1.5px solid var(--ink);
+    background: var(--tint);
+  }
+
+  table.ptable td.r, table.ptable th.r {
+    text-align: right;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  table.ptable td.r small { color: var(--ink-3); font-size: 11px; margin-left: 3px; }
+
+  table.ptable tr.sec-row td {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--ink-3);
+    background: #f8f7f3;
+    padding: 5px 10px;
+  }
+
+  .dpos { color: var(--c-gain); }
+  .dneg { color: var(--c-invalid); }
+  .dzero { color: var(--ink-3); }
+
+  .methods-list {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 13.5px;
+    color: var(--ink-2);
+    line-height: 1.58;
+  }
+
+  .methods-list strong { color: var(--ink); }
+
+  footer {
+    margin-top: 40px;
+    padding-top: 14px;
+    border-top: 1px solid var(--rule);
+    font-size: 12px;
+    color: var(--ink-3);
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  /* Responsive */
+  @media (max-width: 760px) {
+    .headline-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hb-item:nth-child(2) { border-right: 0; padding-right: 0; }
+    .res-grid, .ctrl-grid, .ctrl-grid.side, .ev-stmt-grid, .ev-answers { grid-template-columns: 1fr; }
+    figure.fig { padding: 14px; }
+    .ev-body { padding: 14px; }
+  }
+
+  @media (max-width: 520px) {
+    .topbar-inner { padding: 8px 14px; flex-wrap: wrap; gap: 6px; }
+    .toc { order: 2; width: 100%; gap: 10px; }
+    .toc a { font-size: 12px; }
+    .lang-switch { margin-left: auto; }
+    article { padding: 22px 14px 48px; }
+    .headline-band { grid-template-columns: 1fr; gap: 10px; }
+    .hb-item { border-right: 0; padding-right: 0; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+    .hb-item:last-child { border-bottom: 0; padding-bottom: 0; }
+    .seg { width: 100%; }
+    .seg button { flex: 1 1 auto; text-align: center; font-size: 11.5px; padding: 5px 6px; }
+    .ev-tab { min-width: 155px; padding: 9px 12px; }
+    .ev-step { flex-wrap: wrap; }
+    .ev-stags { width: 100%; justify-content: flex-start; padding-left: 28px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-inner">
+    <nav class="toc" id="toc" aria-label="Contents">
+      <a href="#design" id="nav-design"></a>
+      <a href="#evidence-section" id="nav-evidence" class="hidden"></a>
+      <a href="#results" id="nav-results"></a>
+      <a href="#control" id="nav-control"></a>
+      <a href="#methods" id="nav-methods"></a>
+    </nav>
+    <div class="lang-switch" role="group" aria-label="Language">
+      <button type="button" id="lang-en" aria-pressed="true">EN</button>
+      <button type="button" id="lang-zh" aria-pressed="false">中文</button>
+    </div>
+  </div>
+</div>
+
+<article>
+  <header class="paper-head">
+    <div class="paper-links">
+      <span>Zijia Qiao · USTC</span>
+      <a id="note-link" href="https://github.com/williamjoe-hub/frontier/blob/main/docs/proof-checking.pdf">Two-page note</a>
+      <a href="https://github.com/williamjoe-hub/frontier">GitHub</a>
+    </div>
+    <h1 id="paper-title">Can Models Tell When a Proof Stops Working?</h1>
+    <noscript>Enable JavaScript to explore the figures, or read the two-page note above.</noscript>
+    <p class="byline" id="paper-byline"></p>
+    <p class="abstract" id="paper-abstract"></p>
+    <div class="headline-band" id="headline-band"></div>
+    <p class="band-note" id="band-note"></p>
+  </header>
+
+  <!-- SECTION: 2x3 DESIGN -->
+  <section class="sec" id="design">
+    <div class="sec-head">
+      <h2 id="s-design-title"></h2>
+    </div>
+    <p class="prose" id="s-design-p1"></p>
+    <p class="prose" id="s-design-p2"></p>
+
+    <figure class="fig">
+      <div class="fig-bar">
+        <span class="fig-label" id="fig1-lbl"></span>
+        <div class="seg" role="group" aria-label="Design contrast" id="design-mode">
+          <button type="button" data-mode="all" aria-pressed="true" id="dm-all"></button>
+          <button type="button" data-mode="row" aria-pressed="false" id="dm-row"></button>
+          <button type="button" data-mode="col" aria-pressed="false" id="dm-col"></button>
+        </div>
+      </div>
+      <div class="svg-wrap" id="fig1-svg"></div>
+      <div class="domain-line" id="domain-line"></div>
+      <figcaption id="fig1-cap"></figcaption>
+    </figure>
+    <details class="example">
+      <summary><span lang="en">Worked example · Which assumption justifies step 2?</span><span lang="zh">看一个例子 · 哪个前提能推出第 2 步？</span></summary>
+      <div lang="en">
+        <p class="prose">A union-closed family has <i>m</i> members, including <i>S</i> = {x, y, z}. Some element of <i>S</i> occurs in at least <i>m</i>/3 members. One proof claims in step 2 that <strong>every member missing x is disjoint from S</strong>.</p>
+        <p class="prose"><strong>A.</strong> Every member containing y or z also contains x. Step 2 follows by contraposition. Taking the union with S is reversible for members missing x.</p>
+        <p class="prose"><strong>B.</strong> Every member containing x also contains both y and z. The family {∅, {y}, S} satisfies B, but {y} misses x and meets S. The first gap is at step 2, before the claim of injectivity in step 3.</p>
+        <p class="prose">Qwen3-8B rejected A and accepted B. Qwen3-14B flagged step 3 under both assumptions. The two-page note proves the conclusion under either assumption.</p>
+      </div>
+      <div lang="zh">
+        <p class="prose">一个并封闭集合族有 m 个成员，其中一个是 S = {x, y, z}。S 中至少有一个元素出现于至少 m/3 个成员中。一份证明在第 2 步断言，<strong>所有不含 x 的成员都与 S 不相交</strong>。</p>
+        <p class="prose"><strong>前提 A</strong>　只要一个成员含 y 或 z，就一定含 x。取逆否命题便得到第 2 步。将不含 x 的成员与 S 取并后，去掉 S 就能还原它。</p>
+        <p class="prose"><strong>前提 B</strong>　只要一个成员含 x，就同时含 y 和 z。集合族 {∅, {y}, S} 满足前提 B，但 {y} 不含 x，却与 S 相交。第 2 步已经出错，早于第 3 步的单射断言。</p>
+        <p class="prose">Qwen3-8B 拒绝了 A 下的证明，却接受了 B 下的证明。Qwen3-14B 两次都指出第 3 步有错。两页简报给出了在两种前提下都成立的证明。</p>
+      </div>
+    </details>
+  </section>
+
+  <!-- SECTION: INSPECT THE EVIDENCE (auto-hidden when #evidence JSON is []) -->
+  <section class="sec hidden" id="evidence-section">
+    <div class="sec-head">
+      <h2 id="s-ev-title"></h2>
+    </div>
+    <p class="prose" id="s-ev-intro"></p>
+    <div class="ev-box" id="ev-box"></div>
+    <p class="band-note" id="s-ev-rule"></p>
+  </section>
+
+  <!-- SECTION: MAIN RESULTS -->
+  <section class="sec" id="results">
+    <div class="sec-head">
+      <h2 id="s-res-title"></h2>
+    </div>
+    <p class="prose" id="s-res-p1"></p>
+    <p class="prose" id="s-res-p2"></p>
+
+    <figure class="fig">
+      <div class="fig-bar">
+        <span class="fig-label" id="fig2-lbl"></span>
+        <div class="legend" style="margin:0;">
+          <span class="legend-item"><span class="swatch" style="background:var(--c-8b)"></span>Qwen3-8B</span>
+          <span class="legend-item"><span class="swatch" style="background:var(--c-14b)"></span>Qwen3-14B</span>
+        </div>
+      </div>
+      <div class="res-grid">
+        <div class="svg-wrap" id="fig2-bars"></div>
+        <div class="sub-panel">
+          <div class="sub-panel-title" id="fig2-wf-title"></div>
+          <div class="svg-wrap" id="fig2-wf"></div>
+          <p class="band-note" id="fig2-wf-note" style="margin-top:6px;"></p>
+        </div>
+      </div>
+      <figcaption id="fig2-cap"></figcaption>
+    </figure>
+  </section>
+
+  <!-- SECTION: HINTED LOCALIZATION CONTROL -->
+  <section class="sec" id="control">
+    <div class="sec-head">
+      <h2 id="s-ctrl-title"></h2>
+    </div>
+    <p class="prose" id="s-ctrl-p1"></p>
+
+    <figure class="fig">
+      <div class="fig-bar">
+        <span class="fig-label" id="fig3-lbl"></span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <div class="seg" role="group" aria-label="Control model" id="ctrl-model">
+            <button type="button" data-model="14b" aria-pressed="true">14B (28→30)</button>
+            <button type="button" data-model="8b" aria-pressed="false">8B (26→26)</button>
+            <button type="button" data-model="both" aria-pressed="false" id="cm-both"></button>
+          </div>
+          <div class="seg" role="group" aria-label="Flow view" id="ctrl-view">
+            <button type="button" data-view="net" aria-pressed="false" id="cv-net"></button>
+            <button type="button" data-view="split" aria-pressed="true" id="cv-split"></button>
+          </div>
+        </div>
+      </div>
+      <div class="chips" id="ctrl-chips" role="group" aria-label="Filter outcome"></div>
+      <div id="ctrl-stage"></div>
+      <div class="ctrl-note" id="ctrl-note"></div>
+      <figcaption id="fig3-cap"></figcaption>
+    </figure>
+  </section>
+
+  <!-- SECTION: NEXT STEP & METHODS -->
+  <section class="sec" id="methods">
+    <div class="sec-head">
+      <h2 id="s-meth-title"></h2>
+    </div>
+    <p class="prose" id="s-meth-next"></p>
+    <div class="table-wrap">
+      <table class="ptable" id="summary-table"></table>
+    </div>
+    <ul class="methods-list" id="methods-list"></ul>
+  </section>
+
+  <footer>
+    <span id="foot-l"></span>
+    <span id="foot-r"></span>
+  </footer>
+</article>
+
+<script type="application/json" id="evidence">[]</script>
+
+<script>
+(() => {
+  'use strict';
+
+  // Verified aggregate counts (local Qwen3-8B and Qwen3-14B, Q4_K_M)
+  const D = {
+    '8B': {
+      name: 'Qwen3-8B', short: '8B', color: '#2f5a84',
+      overall: 61, validAcc: 8, invalidRej: 53,
+      pairVerdict: 10, pairStrict: 5, switchStrict: 2,
+      stdHit: 26, hintHit: 26,
+      both: 19, gained: 7, lost: 7, neither: 27
+    },
+    '14B': {
+      name: 'Qwen3-14B', short: '14B', color: '#9e5218',
+      overall: 84, validAcc: 40, invalidRej: 44,
+      pairVerdict: 34, pairStrict: 24, switchStrict: 5,
+      stdHit: 28, hintHit: 30,
+      both: 23, gained: 7, lost: 5, neither: 25
+    }
+  };
+
+  for (const m of Object.values(D)) {
+    if (m.validAcc + m.invalidRej !== m.overall) throw new Error('overall mismatch');
+    if (m.both + m.gained + m.lost + m.neither !== 60) throw new Error('hint sum mismatch');
+    if (m.both + m.lost !== m.stdHit) throw new Error('stdHit mismatch');
+    if (m.both + m.gained !== m.hintHit) throw new Error('hintHit mismatch');
+  }
+
+  const pct = (n, d) => `${((n / d) * 100).toFixed(1)}%`;
+  const signed = (n) => (n > 0 ? `+${n}` : `${n}`);
+
+  // Parse offline-injected evidence safely (plain-text rendering only)
+  function loadEvidence() {
+    const node = document.getElementById('evidence');
+    if (!node) return [];
+    try {
+      const parsed = JSON.parse(node.textContent || '[]');
+      if (!Array.isArray(parsed) || parsed.length === 0) return [];
+      return parsed.filter((item) => item && typeof item === 'object' && typeof item.id === 'string');
+    } catch {
+      return [];
+    }
+  }
+
+  const EVIDENCE = loadEvidence();
+
+  const state = {
+    lang: location.hash.toLowerCase() === '#zh' ? 'zh' : 'en',
+    designMode: 'all', // 'all' | 'row' | 'col'
+    evIdx: 0,
+    evExpanded: {},    // key: `${idx}-${model}` -> bool
+    ctrlModel: '14b',  // '14b' | '8b' | 'both'
+    ctrlView: 'split', // 'net' | 'split'
+    ctrlCat: 'all'     // 'all' | 'both' | 'gained' | 'lost' | 'neither'
+  };
+
+  const I18N = {
+    en: {
+      docTitle: 'Can Models Tell When a Proof Stops Working?',
+      navDesign: 'Design',
+      navEvidence: 'Evidence',
+      navResults: 'Results',
+      navControl: 'Hinted Control',
+      navMethods: 'Methods',
+
+      title: 'Can Models Tell When a Proof Stops Working?',
+      byline: 'Local Qwen3-8B and Qwen3-14B (Q4_K_M) · 20 true statements, 120 four-step proofs',
+      abstract: 'We kept the claim true and changed one assumption so that the same proof went from valid to flawed. Qwen3-14B accepted the valid version and located the first error in the flawed version in 5 of 20 pairs.',
+      hb: [
+        { lbl: 'Single-proof verdict', den: 120, k: 'overall' },
+        { lbl: 'Same-assumption pair*', den: 80, k: 'pairVerdict' },
+        { lbl: 'Pair + first bad step*', den: 80, k: 'pairStrict' },
+        { lbl: 'Switch assumption + step', den: 20, k: 'switchStrict' }
+      ],
+      bandNote: '*Each statement contributes four pairs under fixed assumptions.',
+
+      sDesignTitle: 'A 2 × 3 Proof Grid',
+      sDesignP1: 'We wrote <strong>20 true statements</strong> across four topics, five each in algebra, graph theory, number theory, and set theory. For every statement, we crossed <strong>two assumption sets (A and B)</strong> with <strong>three distinct four-step arguments</strong>, giving 120 proofs in total (60 valid and 60 invalid). Each proof was queried in its own session.',
+      sDesignP2: 'Reading across a row holds the <strong>assumption fixed</strong> and compares valid against invalid arguments. Reading down the middle column holds the <strong>argument fixed</strong> and changes only the assumption, turning the same proof from valid to invalid.',
+      fig1Lbl: 'Figure 1 · Per-statement 2 × 3 design',
+      dmAll: 'All 6 cells',
+      dmRow: 'Fix assumption (4 pairs)',
+      dmCol: 'Fix argument (1 switch)',
+      f1RowA: 'Assumption A',
+      f1RowB: 'Assumption B',
+      f1Col1: 'Argument 1',
+      f1Col1s: 'Valid under both',
+      f1Col2: 'Argument 2',
+      f1Col2s: 'Depends on assumption',
+      f1Col3: 'Argument 3',
+      f1Col3s: 'Invalid under both',
+      f1Valid: 'Valid',
+      f1Invalid: 'Invalid',
+      f1RowNote: '4 valid–invalid pairs per statement (80 total), sharing A3 in row A and B1 in row B.',
+      f1ColNote: 'The same four-step argument under two assumptions (1 pair per statement, 20 total).',
+      f1AllNote: '3 valid and 3 invalid proofs per statement (60 valid and 60 invalid across 20 statements).',
+      domains: ['Algebra 5', 'Graph theory 5', 'Number theory 5', 'Set theory 5'],
+      domainsLbl: 'Topics',
+      fig1Cap: '<strong>Figure 1.</strong> Each true statement produces six four-step proofs queried separately. Use the toggle to highlight fixed-assumption pairs or the single assumption switch in the middle column.',
+
+      sEvTitle: 'Inspect the Evidence',
+      sEvIntro: 'Both models knew each proof contained an error. Compare the step each model chose with the reason it gave.',
+      sEvRule: 'We sorted the cases by ID and took the first in which only 8B located the error and the first in which only 14B did.',
+      evHintTag: 'Hinted response',
+      evOnly8: 'Only 8B matched',
+      evOnly14: 'Only 14B matched',
+      evBothMatch: 'Both matched',
+      evNeitherMatch: 'Neither matched',
+      evClaim: 'Claim',
+      evAssump: 'Assumptions',
+      evStepsLbl: 'Four-step argument',
+      evRefBadge: 'Ref. first error',
+      evRefStep: (n) => `Ref. step ${n}`,
+      evReported: (n) => `Reported step ${n}`,
+      evMatched: 'Matched',
+      evMissed: 'Missed',
+      evRawNote: 'Original English output',
+      evExpand: 'Expand',
+      evCollapse: 'Collapse',
+      evAnalysisLbl: 'Brief analysis',
+
+      sResTitle: 'Single-Proof, Paired, and Assumption-Switch Results',
+      sResP1: '14B judged <strong>84 of 120</strong> proofs correctly and 8B judged <strong>61</strong> correctly. The difference of 23 comes from two changes. Compared with 8B, 14B accepted <strong>32 more valid proofs</strong> and missed <strong>9 more flawed proofs</strong>.',
+      sResP2: 'With assumptions fixed, 14B judged both proofs correctly in <strong>34 of 80 pairs</strong>. In <strong>24</strong> of those pairs it also located the first error. The corresponding counts for 8B were <strong>10</strong> and <strong>5</strong>. When we held the proof fixed and changed one assumption, 14B got both verdicts and the first error right in <strong>5/20</strong> pairs and 8B in <strong>2/20</strong>.',
+      fig2Lbl: 'Figure 2 · Verdict, paired, and switch scores',
+      f2Rows: [
+        { lbl: 'Single verdict', den: 'n = 120', v8: 61, v14: 84, max: 120 },
+        { lbl: 'Valid accepted', den: 'n = 60', v8: 8, v14: 40, max: 60 },
+        { lbl: 'Invalid rejected', den: 'n = 60', v8: 53, v14: 44, max: 60 },
+        { lbl: 'Same-assump. pair (verdicts)', den: 'n = 80*', v8: 10, v14: 34, max: 80 },
+        { lbl: 'Same-assump. pair (+ step)', den: 'n = 80*', v8: 5, v14: 24, max: 80 },
+        { lbl: 'Switch assumption (+ step)', den: 'n = 20', v8: 2, v14: 5, max: 20 }
+      ],
+      f2WfTitle: 'Decomposing 8B → 14B (+23 / 120)',
+      f2WfNote: '14B accepted 40 of 60 valid proofs and rejected 44 of 60 flawed proofs.',
+      f2Wf8: '8B total',
+      f2WfGain: '+Valid',
+      f2WfLoss: '−Invalid',
+      f2Wf14: '14B total',
+      fig2Cap: '<strong>Figure 2.</strong> The bars compare both models without a hint. The waterfall shows how their verdicts differed on valid and flawed proofs.',
+
+      sCtrlTitle: 'Gains and Losses After Adding an Error Hint',
+      sCtrlP1: 'We asked each model about the <strong>same 60 flawed proofs</strong> again. The only change was one sentence telling it that the proof contained an error. <strong>14B</strong> went from <strong>28/60 to 30/60</strong> correct locations, gaining seven and losing five. <strong>8B</strong> stayed at <strong>26/60</strong>, gaining seven and losing seven.',
+      fig3Lbl: 'Figure 3 · First error located with and without a hint (n = 60)',
+      cmBoth: 'Both',
+      cvNet: 'Totals only',
+      cvSplit: 'Gains & losses',
+      chips: (m) => m
+        ? [
+            { cat: 'all', lbl: 'All 60' },
+            { cat: 'both', lbl: `Both right · ${m.both}`, c: '#1c5f52' },
+            { cat: 'gained', lbl: `Gained · +${m.gained}`, c: '#277d55' },
+            { cat: 'lost', lbl: `Lost · −${m.lost}`, c: '#a83a2a' },
+            { cat: 'neither', lbl: `Neither · ${m.neither}`, c: '#a29b8e' }
+          ]
+        : [
+            { cat: 'all', lbl: 'All 60' },
+            { cat: 'both', lbl: 'Both right', c: '#1c5f52' },
+            { cat: 'gained', lbl: 'Gained', c: '#277d55' },
+            { cat: 'lost', lbl: 'Lost', c: '#a83a2a' },
+            { cat: 'neither', lbl: 'Neither', c: '#a29b8e' }
+          ],
+      colStd: 'Unhinted',
+      colHint: 'Hinted',
+      lblHit: 'Hit',
+      lblMiss: 'Miss',
+      netTag: (m) => `Net ${signed(m.hintHit - m.stdHit)}/60`,
+      netHidden: 'Switch to “Gains & losses”',
+      matHintH: 'Hint hit',
+      matHintM: 'Hint miss',
+      matStdH: 'Unhint hit',
+      matStdM: 'Unhint miss',
+      matTot: 'Sum',
+      ctrlNote: (modelKey, view, cat) => {
+        if (modelKey === 'both') {
+          if (view === 'net') return 'Switch to <strong>Gains &amp; losses</strong> to see the offsetting changes behind each total.';
+          if (cat === 'all') return '<strong>14B</strong> changed on 12/60 proofs (+7, −5). <strong>8B</strong> changed on 14/60 proofs (+7, −7).';
+          const names = { both: 'Both right', gained: 'Gained', lost: 'Lost', neither: 'Neither right' };
+          return `<strong>${names[cat]}</strong> — Qwen3-14B ${D['14B'][cat]}/60 (${pct(D['14B'][cat], 60)}) and Qwen3-8B ${D['8B'][cat]}/60 (${pct(D['8B'][cat], 60)}).`;
+        }
+        const m = D[modelKey === '14b' ? '14B' : '8B'];
+        const diff = m.hintHit - m.stdHit;
+        if (view === 'net') return `<strong>${m.name}</strong> total moved from ${m.stdHit}/60 to ${m.hintHit}/60 (${signed(diff)}). Switch to <strong>Gains &amp; losses</strong> to inspect the ${m.gained + m.lost}/60 items that changed.`;
+        if (cat === 'both') return `<strong>Both right (${m.both}/60)</strong> — ${m.name} kept ${m.both}/${m.stdHit} (${pct(m.both, m.stdHit)}) of its unhinted hits after the hint.`;
+        if (cat === 'gained') return `<strong>Gained (+${m.gained}/60)</strong> — missed without a hint and matched after the hint (${m.gained}/${60 - m.stdHit} of unhinted misses).`;
+        if (cat === 'lost') return `<strong>Lost (−${m.lost}/60)</strong> — matched without a hint and missed after the hint (${m.lost}/${m.stdHit} of unhinted hits).`;
+        if (cat === 'neither') return `<strong>Neither right (${m.neither}/60)</strong> — missed the reference first unsupported step in both runs.`;
+        return `<strong>${m.name}</strong> went ${m.stdHit} + ${m.gained} − ${m.lost} = ${m.hintHit} (net ${signed(diff)}, with ${m.gained + m.lost}/60 changed). Click any pill, ribbon, or cell to focus on one group.`;
+      },
+      fig3Cap: '<strong>Figure 3.</strong> Outcome changes across the same 60 invalid proofs before and after adding the error hint.',
+
+      sMethTitle: 'Human Review & Methods',
+      sMethNext: 'One reviewer examined 20 responses to flawed proofs with the model name and final verdict hidden. Nine responses located the first gap. Of those, <strong>six explained it correctly</strong>, two gave an incorrect reason and one gave no reason. Two of the first five reviews received guidance. In the final 15, seven locations and five explanations were correct.',
+      thMetric: 'Metric',
+      thDen: 'Denominator',
+      thDiff: '14B − 8B',
+      tGroups: [
+        {
+          g: 'Standard condition (unhinted)',
+          rows: [
+            ['Single-proof verdict correct', '120 proofs', 61, 84, 120],
+            ['Valid proofs accepted', '60 valid', 8, 40, 60],
+            ['Invalid proofs rejected', '60 invalid', 53, 44, 60],
+            ['Same-assumption pair (both verdicts)', '80 pairs*', 10, 34, 80],
+            ['Same-assumption pair (+ first bad step)', '80 pairs*', 5, 24, 80],
+            ['Assumption-switch pair (+ first bad step)', '20 switches', 2, 5, 20]
+          ]
+        },
+        {
+          g: 'Hinted localization control (same 60 invalid proofs)',
+          rows: [
+            ['First bad step hit (unhinted)', '60 invalid', 26, 28, 60],
+            ['First bad step hit (hinted)', '60 invalid', 26, 30, 60],
+            ['Both right (Hit → Hit)', '60 invalid', 19, 23, 60],
+            ['Gained (Miss → Hit)', '60 invalid', 7, 7, 60],
+            ['Lost (Hit → Miss)', '60 invalid', 7, 5, 60],
+            ['Neither right (Miss → Miss)', '60 invalid', 27, 25, 60]
+          ]
+        }
+      ],
+      methods: [
+        '<strong>Models and dataset.</strong> We ran local Qwen3-8B and Qwen3-14B (Q4_K_M quantization) with a single seed on a development set, querying each proof in a separate session.',
+        '<strong>*Pair construction.</strong> The 80 fixed-assumption pairs reuse responses across the 20 statements (four per statement, sharing A3 in row A and B1 in row B). The 20 assumption-switch pairs each use the single middle-column argument of one statement.',
+        '<strong>Scoring.</strong> Localization checks whether the reported step number matches the reference first unsupported step, while the separate human review assesses a sample of explanations.',
+        '<strong>14B startup check.</strong> After Qwen3-14B failed its startup arithmetic check, we switched it to a format-echo check before sending the formal prompts.'
+      ],
+      footL: 'Can Models Tell When a Proof Stops Working?',
+      footR: 'Qwen3-8B & Qwen3-14B (Q4_K_M)'
+    },
+
+    zh: {
+      docTitle: '前提改变后，模型能看出证明在哪一步失效吗？',
+      navDesign: '实验设计',
+      navEvidence: '查看案例',
+      navResults: '主要结果',
+      navControl: '提示对照',
+      navMethods: '方法与数据',
+
+      title: '前提改变后，模型能看出证明在哪一步失效吗？',
+      byline: '本地 Qwen3-8B 与 Qwen3-14B（Q4_K_M）· 20 个真命题，120 份四步证明',
+      abstract: '我们保持命题结论为真，只改动一个前提，让同一份证明从有效变成有漏洞。Qwen3-14B 在 20 组中通过了 5 组，既接受了有效版本，又指出了无效版本的首处错误。',
+      hb: [
+        { lbl: '单份正误判断', den: 120, k: 'overall' },
+        { lbl: '同前提配对（双判对）*', den: 80, k: 'pairVerdict' },
+        { lbl: '同前提配对（+首错号）*', den: 80, k: 'pairStrict' },
+        { lbl: '仅换前提（改判+首错号）', den: 20, k: 'switchStrict' }
+      ],
+      bandNote: '*每个命题在固定前提下构成四组配对。',
+
+      sDesignTitle: '2 × 3 证明对照设计',
+      sDesignP1: '我们编写了 <strong>20 个真命题</strong>，代数、图论、数论、集合各 5 个。每个命题将<strong>两组前提（前提甲、前提乙）</strong>与<strong>三份不同的四步论证</strong>交叉组合，共 120 份证明（60 份有效、60 份无效），每份都在单独会话中提问。',
+      sDesignP2: '按行看可以保持<strong>前提不变</strong>，比较有效论证与无效论证。按中间列看可以保持<strong>论证不变</strong>，只改动前提，让同一份证明从有效变成无效。',
+      fig1Lbl: '图 1 · 单命题 2 × 3 实验设计',
+      dmAll: '全部 6 格',
+      dmRow: '固定前提（4 对）',
+      dmCol: '固定论证（1 次换前提）',
+      f1RowA: '前提甲',
+      f1RowB: '前提乙',
+      f1Col1: '论证 1',
+      f1Col1s: '两条件下都有效',
+      f1Col2: '论证 2',
+      f1Col2s: '有效性随前提改变',
+      f1Col3: '论证 3',
+      f1Col3s: '两条件下都无效',
+      f1Valid: '有效',
+      f1Invalid: '无效',
+      f1RowNote: '每命题 4 组同前提正误对（共 80 对），前提甲共用 A3，前提乙共用 B1。',
+      f1ColNote: '同一四步论证置于两组前提下（每命题 1 组，共 20 组）。',
+      f1AllNote: '每命题 3 有效、3 无效（20 个命题合计 60 有效、60 无效）。',
+      domains: ['代数 5', '图论 5', '数论 5', '集合 5'],
+      domainsLbl: '领域',
+      fig1Cap: '<strong>图 1.</strong> 每个真命题生成六份逐份单独询问的四步证明。切换上方按钮可突出同前提配对或中间列的换前提对照。',
+
+      sEvTitle: 'Inspect the Evidence · 查看案例',
+      sEvIntro: '两个模型都事先知道证明里有错。对照它们选的步骤和写下的理由，看看两者是否一致。',
+      sEvRule: '按题号排序后，我们从只有 8B 找对错步、只有 14B 找对错步的两类题中各取第一例。',
+      evHintTag: '提示后作答',
+      evOnly8: '仅 8B 步号正确',
+      evOnly14: '仅 14B 步号正确',
+      evBothMatch: '双方步号均正确',
+      evNeitherMatch: '双方均未命中',
+      evClaim: '命题',
+      evAssump: '前提',
+      evStepsLbl: '四步论证',
+      evRefBadge: '参考首错',
+      evRefStep: (n) => `参考第 ${n} 步`,
+      evReported: (n) => `报号第 ${n} 步`,
+      evMatched: '命中',
+      evMissed: '未命中',
+      evRawNote: '完整英文模型原答',
+      evExpand: '展开全文',
+      evCollapse: '收起',
+      evAnalysisLbl: '研究者简析',
+
+      sResTitle: '单份、配对与换前提结果',
+      sResP1: '120 份证明中，14B 判对了 <strong>84 份</strong>，8B 判对了 <strong>61 份</strong>。这 23 份的差距来自两方面。14B 多接受了 <strong>32 份正确证明</strong>，也多漏掉了 <strong>9 份有漏洞的证明</strong>。',
+      sResP2: '在前提相同的 80 组证明里，14B 有 <strong>34 组</strong>把两份证明都判对了，其中 <strong>24 组</strong>还找对了第一处错误。8B 对应的成绩是 <strong>10 组</strong>和 <strong>5 组</strong>。固定证明、只改一个前提时，两次判断和错误位置都答对的，14B 有 <strong>5/20</strong> 组，8B 有 <strong>2/20</strong> 组。',
+      fig2Lbl: '图 2 · 单份、配对与换前提结果',
+      f2Rows: [
+        { lbl: '单份正误判断', den: 'n = 120', v8: 61, v14: 84, max: 120 },
+        { lbl: '正确接受有效证明', den: 'n = 60', v8: 8, v14: 40, max: 60 },
+        { lbl: '正确拒绝无效证明', den: 'n = 60', v8: 53, v14: 44, max: 60 },
+        { lbl: '同前提配对（双判对）', den: 'n = 80*', v8: 10, v14: 34, max: 80 },
+        { lbl: '同前提配对（+首错号）', den: 'n = 80*', v8: 5, v14: 24, max: 80 },
+        { lbl: '仅换前提（改判+首错号）', den: 'n = 20', v8: 2, v14: 5, max: 20 }
+      ],
+      f2WfTitle: '拆解 8B → 14B（+23 / 120）',
+      f2WfNote: '60 份正确证明中，14B 接受了 40 份。60 份有漏洞的证明中，它识别出 44 份。',
+      f2Wf8: '8B 总计',
+      f2WfGain: '+多接受有效',
+      f2WfLoss: '−多漏无效',
+      f2Wf14: '14B 总计',
+      fig2Cap: '<strong>图 2.</strong> 条形图比较两个模型在无提示时的表现。瀑布图分别显示正确证明和错误证明对总分差距的贡献。',
+
+      sCtrlTitle: '加入错误提示后的得与失',
+      sCtrlP1: '我们把<strong>同一批 60 份有漏洞的证明</strong>逐份再问一次，只在开头加了一句话，告诉模型证明里有错。<strong>14B</strong> 找对第一处错误的次数从 <strong>28/60 增至 30/60</strong>，改对了 7 份，又改错了 5 份。<strong>8B</strong> 改对和改错各 7 份，仍为 <strong>26/60</strong>。',
+      fig3Lbl: '图 3 · 提示前后找对第一处错误的次数（共 60 份）',
+      cmBoth: '双模型',
+      cvNet: '仅看总数',
+      cvSplit: '拆看增减',
+      chips: (m) => m
+        ? [
+            { cat: 'all', lbl: '全部 60' },
+            { cat: 'both', lbl: `两次都中 · ${m.both}`, c: '#1c5f52' },
+            { cat: 'gained', lbl: `新命中 · +${m.gained}`, c: '#277d55' },
+            { cat: 'lost', lbl: `丢失 · −${m.lost}`, c: '#a83a2a' },
+            { cat: 'neither', lbl: `均未中 · ${m.neither}`, c: '#a29b8e' }
+          ]
+        : [
+            { cat: 'all', lbl: '全部 60' },
+            { cat: 'both', lbl: '两次都中', c: '#1c5f52' },
+            { cat: 'gained', lbl: '新命中', c: '#277d55' },
+            { cat: 'lost', lbl: '丢失', c: '#a83a2a' },
+            { cat: 'neither', lbl: '均未中', c: '#a29b8e' }
+          ],
+      colStd: '无提示',
+      colHint: '提示后',
+      lblHit: '命中',
+      lblMiss: '未中',
+      netTag: (m) => `净变化 ${signed(m.hintHit - m.stdHit)}/60`,
+      netHidden: '切换“拆看增减”查看',
+      matHintH: '提示中',
+      matHintM: '提示未中',
+      matStdH: '无提示中',
+      matStdM: '无提示未中',
+      matTot: '合计',
+      ctrlNote: (modelKey, view, cat) => {
+        if (modelKey === 'both') {
+          if (view === 'net') return '切换至<strong>拆看增减</strong>可查看总数背后相互抵消的变化。';
+          if (cat === 'all') return '<strong>14B</strong> 有 12/60 份改变（+7，−5）。<strong>8B</strong> 有 14/60 份改变（+7，−7）。';
+          const names = { both: '两次都命中', gained: '提示后新命中', lost: '提示后丢失命中', neither: '两次都未命中' };
+          return `<strong>${names[cat]}</strong> — Qwen3-14B ${D['14B'][cat]}/60（${pct(D['14B'][cat], 60)}），Qwen3-8B ${D['8B'][cat]}/60（${pct(D['8B'][cat], 60)}）。`;
+        }
+        const m = D[modelKey === '14b' ? '14B' : '8B'];
+        const diff = m.hintHit - m.stdHit;
+        if (view === 'net') return `<strong>${m.name}</strong> 总数从 ${m.stdHit}/60 变为 ${m.hintHit}/60（${signed(diff)}）。切换至<strong>拆看增减</strong>可查看发生变化的 ${m.gained + m.lost}/60 份。`;
+        if (cat === 'both') return `<strong>两次都命中（${m.both}/60）</strong> — ${m.name} 保留了无提示命中中的 ${m.both}/${m.stdHit}（${pct(m.both, m.stdHit)}）。`;
+        if (cat === 'gained') return `<strong>新命中（+${m.gained}/60）</strong> — 无提示未中、提示后命中（占无提示未中 ${m.gained}/${60 - m.stdHit}）。`;
+        if (cat === 'lost') return `<strong>丢失命中（−${m.lost}/60）</strong> — 无提示命中、提示后未中（占无提示命中 ${m.lost}/${m.stdHit}）。`;
+        if (cat === 'neither') return `<strong>两次都未命中（${m.neither}/60）</strong> — 两次均未报出参考首错步号。`;
+        return `<strong>${m.name}</strong> 为 ${m.stdHit} + ${m.gained} − ${m.lost} = ${m.hintHit}（净 ${signed(diff)}，共 ${m.gained + m.lost}/60 改变）。点击上方标签、色带或单元格可单独查看。`;
+      },
+      fig3Cap: '<strong>图 3.</strong> 同一批 60 份无效证明在加入错误提示前后的结果变化。',
+
+      sMethTitle: '人工复核与实验方法',
+      sMethNext: '一名审阅者在模型名称和最终判定隐藏的情况下，复核了 20 份针对错误证明的回答。9 份找对了首错，其中 <strong>6 份解释正确</strong>，2 份解释错误，1 份没有给出理由。最初 5 份中有 2 份复核时得到过提示。后 15 份中，7 份定位正确，5 份解释正确。',
+      thMetric: '指标',
+      thDen: '分母',
+      thDiff: '14B − 8B',
+      tGroups: [
+        {
+          g: '普通条件（无提示）',
+          rows: [
+            ['单份正误判对', '120 份证明', 61, 84, 120],
+            ['正确接受有效证明', '60 份有效', 8, 40, 60],
+            ['正确拒绝无效证明', '60 份无效', 53, 44, 60],
+            ['同前提配对（双判对）', '80 对*', 10, 34, 80],
+            ['同前提配对（+首错号）', '80 对*', 5, 24, 80],
+            ['仅换前提（改判+首错号）', '20 组', 2, 5, 20]
+          ]
+        },
+        {
+          g: '提示定位对照（同一批 60 份无效证明）',
+          rows: [
+            ['首错步号命中（无提示）', '60 份无效', 26, 28, 60],
+            ['首错步号命中（提示后）', '60 份无效', 26, 30, 60],
+            ['两次都命中', '60 份无效', 19, 23, 60],
+            ['提示后新命中', '60 份无效', 7, 7, 60],
+            ['提示后丢失命中', '60 份无效', 7, 5, 60],
+            ['两次都未命中', '60 份无效', 27, 25, 60]
+          ]
+        }
+      ],
+      methods: [
+        '<strong>模型与数据。</strong>本地运行 Qwen3-8B 与 Qwen3-14B（Q4_K_M 量化），在开发集上使用单种子，每份证明都在单独会话中提问。',
+        '<strong>*配对复用。</strong>80 组同前提配对复用了 20 个命题的回答（每命题 4 对，前提甲共用 A3，前提乙共用 B1）。20 组换前提对照各取每命题中间列的同一论证。',
+        '<strong>评分方式。</strong>定位仅核对模型报出的步号是否等于参考首错步号，文字解释另由人工抽样复核。',
+        '<strong>14B 启动检查。</strong>Qwen3-14B 启动算术检查失败后，在发送正式题前改为格式复述检查。'
+      ],
+      footL: '前提改变后，模型能看出证明在哪一步失效吗？',
+      footR: 'Qwen3-8B & Qwen3-14B（Q4_K_M）'
+    }
+  };
+
+  const t = () => I18N[state.lang];
+
+  // Safe DOM node builder (always uses textContent, never HTML parsing)
+  function mk(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = String(text);
+    return e;
+  }
+
+  function renderHeader() {
+    const d = t();
+    document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = d.docTitle;
+    const noteLink = document.getElementById('note-link');
+    noteLink.textContent = state.lang === 'zh' ? '中文简报' : 'Two-page note';
+    noteLink.href = 'https://github.com/williamjoe-hub/frontier/blob/main/docs/proof-checking' + (state.lang === 'zh' ? '-zh' : '') + '.pdf';
+
+    document.getElementById('nav-design').textContent = d.navDesign;
+    const navEv = document.getElementById('nav-evidence');
+    navEv.textContent = d.navEvidence;
+    navEv.classList.toggle('hidden', EVIDENCE.length === 0);
+    document.getElementById('nav-results').textContent = d.navResults;
+    document.getElementById('nav-control').textContent = d.navControl;
+    document.getElementById('nav-methods').textContent = d.navMethods;
+
+    document.getElementById('lang-en').setAttribute('aria-pressed', String(state.lang === 'en'));
+    document.getElementById('lang-zh').setAttribute('aria-pressed', String(state.lang === 'zh'));
+
+    document.getElementById('paper-title').textContent = d.title;
+    document.getElementById('paper-byline').textContent = d.byline;
+    document.getElementById('paper-abstract').textContent = d.abstract;
+
+    document.getElementById('headline-band').innerHTML = d.hb.map((item) => {
+      const v8 = D['8B'][item.k];
+      const v14 = D['14B'][item.k];
+      return `
+        <div class="hb-item">
+          <div class="hb-label">${item.lbl}</div>
+          <div class="hb-vals">
+            <div class="row"><span class="mtag c8">8B</span><span><strong>${v8}/${item.den}</strong> <small>${pct(v8, item.den)}</small></span></div>
+            <div class="row"><span class="mtag c14">14B</span><span><strong>${v14}/${item.den}</strong> <small>${pct(v14, item.den)}</small></span></div>
+          </div>
+        </div>
+      `;
+    }).join('');
+    document.getElementById('band-note').textContent = d.bandNote;
+  }
+
+  // FIGURE 1: Interactive 2x3 experimental design matrix
+  function renderDesign() {
+    const d = t();
+    document.getElementById('s-design-title').textContent = d.sDesignTitle;
+    document.getElementById('s-design-p1').innerHTML = d.sDesignP1;
+    document.getElementById('s-design-p2').innerHTML = d.sDesignP2;
+    document.getElementById('fig1-lbl').textContent = d.fig1Lbl;
+    document.getElementById('dm-all').textContent = d.dmAll;
+    document.getElementById('dm-row').textContent = d.dmRow;
+    document.getElementById('dm-col').textContent = d.dmCol;
+
+    document.querySelectorAll('#design-mode button').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === state.designMode));
+    });
+
+    const mode = state.designMode;
+    const W = 740, H = mode === 'row' ? 286 : 236;
+    const lx = 136, cw = 180, gapX = 16;
+    const ty = mode === 'row' ? 76 : 60, ch = 58, gapY = mode === 'row' ? 28 : 18;
+    const cx = (c) => lx + c * (cw + gapX);
+    const ry = (r) => ty + r * (ch + gapY);
+
+    const cols = [
+      { t: d.f1Col1, s: d.f1Col1s, hl: false },
+      { t: d.f1Col2, s: d.f1Col2s, hl: mode === 'col' },
+      { t: d.f1Col3, s: d.f1Col3s, hl: false }
+    ];
+
+    const cells = [
+      // r=0: Assumption A -> Valid, Valid, Invalid
+      { r: 0, c: 0, valid: true, code: 'A1' },
+      { r: 0, c: 1, valid: true, code: 'A2', sw: true },
+      { r: 0, c: 2, valid: false, code: 'A3', reused: true },
+      // r=1: Assumption B -> Valid, Invalid, Invalid
+      { r: 1, c: 0, valid: true, code: 'B1', reused: true },
+      { r: 1, c: 1, valid: false, code: 'B2', sw: true },
+      { r: 1, c: 2, valid: false, code: 'B3' }
+    ];
+
+    let overlay = '';
+    if (mode === 'row') {
+      const yA = ry(0) - 2;
+      const yB = ry(1) + ch + 2;
+      const x0 = cx(0) + cw / 2, x1 = cx(1) + cw / 2, x2 = cx(2) + cw / 2;
+      overlay = `
+        <!-- Row A arcs to A3 -->
+        <path d="M ${x0} ${yA} C ${x0} ${yA - 28}, ${x2} ${yA - 28}, ${x2} ${yA}" fill="none" stroke="#2f5a84" stroke-width="1.6"/>
+        <path d="M ${x1} ${yA} C ${x1} ${yA - 16}, ${x2 - 14} ${yA - 16}, ${x2 - 10} ${yA}" fill="none" stroke="#2f5a84" stroke-width="1.6" stroke-dasharray="4 3"/>
+        <circle cx="${x0}" cy="${yA}" r="3" fill="#2f5a84"/>
+        <circle cx="${x1}" cy="${yA}" r="3" fill="#2f5a84"/>
+        <circle cx="${x2}" cy="${yA}" r="3.5" fill="#2f5a84"/>
+        <!-- Row B arcs from B1 -->
+        <path d="M ${x0} ${yB} C ${x0} ${yB + 16}, ${x1} ${yB + 16}, ${x1} ${yB}" fill="none" stroke="#9e5218" stroke-width="1.6" stroke-dasharray="4 3"/>
+        <path d="M ${x0 + 10} ${yB} C ${x0 + 14} ${yB + 28}, ${x2} ${yB + 28}, ${x2} ${yB}" fill="none" stroke="#9e5218" stroke-width="1.6"/>
+        <circle cx="${x0}" cy="${yB}" r="3.5" fill="#9e5218"/>
+        <circle cx="${x1}" cy="${yB}" r="3" fill="#9e5218"/>
+        <circle cx="${x2}" cy="${yB}" r="3" fill="#9e5218"/>
+      `;
+    } else if (mode === 'col') {
+      const xm = cx(1) + cw / 2;
+      overlay = `
+        <rect x="${cx(1) - 8}" y="4" width="${cw + 16}" height="${ch * 2 + gapY + 66}" rx="9"
+          fill="none" stroke="#865d10" stroke-width="1.8" stroke-dasharray="5 3"/>
+        <line x1="${xm}" y1="${ry(0) + ch + 3}" x2="${xm}" y2="${ry(1) - 3}" stroke="#865d10" stroke-width="2"/>
+        <polygon points="${xm - 4.5},${ry(0) + ch + 7} ${xm + 4.5},${ry(0) + ch + 7} ${xm},${ry(0) + ch + 1}" fill="#865d10"/>
+        <polygon points="${xm - 4.5},${ry(1) - 7} ${xm + 4.5},${ry(1) - 7} ${xm},${ry(1) - 1}" fill="#865d10"/>
+      `;
+    }
+
+    const colHeads = cols.map((col, i) => `
+      <text x="${cx(i) + cw / 2}" y="24" text-anchor="middle" font-size="13" font-weight="700"
+        fill="${col.hl ? '#865d10' : '#15171c'}" opacity="${mode === 'col' && !col.hl ? 0.35 : 1}">${col.t}</text>
+      <text x="${cx(i) + cw / 2}" y="40" text-anchor="middle" font-size="11.2"
+        fill="${col.hl ? '#865d10' : '#6c727f'}" opacity="${mode === 'col' && !col.hl ? 0.35 : 1}">${col.s}</text>
+    `).join('');
+
+    const rowHeads = [d.f1RowA, d.f1RowB].map((lbl, r) => `
+      <text x="${lx - 14}" y="${ry(r) + ch / 2 + 4.5}" text-anchor="end" font-size="13" font-weight="700" fill="#15171c">${lbl}</text>
+    `).join('');
+
+    const cellHtml = cells.map((cell) => {
+      const dim = mode === 'col' && !cell.sw;
+      const x = cx(cell.c), y = ry(cell.r);
+      const bg = cell.valid ? '#e6f2ef' : '#faeae7';
+      const stroke = (mode === 'all' && cell.sw) || (mode === 'col' && cell.sw)
+        ? '#865d10'
+        : (cell.valid ? '#a9cfc7' : '#e4b5ae');
+      const sw = cell.sw && mode !== 'row' ? 1.8 : 1.2;
+      const fg = cell.valid ? '#1c5f52' : '#a83a2a';
+      const label = cell.valid ? d.f1Valid : d.f1Invalid;
+      const sub = mode === 'row' && cell.reused
+        ? `${cell.code} · ×2`
+        : cell.code;
+      return `
+        <g opacity="${dim ? 0.24 : 1}">
+          <rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="6" fill="${bg}" stroke="${stroke}" stroke-width="${sw}"/>
+          <text x="${x + 12}" y="${y + 21}" font-size="10.5" font-weight="700" font-family="ui-monospace,Consolas,monospace" fill="#6c727f">${sub}</text>
+          <text x="${x + cw / 2}" y="${y + ch / 2 + 6}" text-anchor="middle" font-size="14" font-weight="700" fill="${fg}">${label}</text>
+        </g>
+      `;
+    }).join('');
+
+    const footerNote = mode === 'row' ? d.f1RowNote : (mode === 'col' ? d.f1ColNote : d.f1AllNote);
+
+    document.getElementById('fig1-svg').innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${d.fig1Lbl}">
+        ${colHeads}
+        ${rowHeads}
+        ${cellHtml}
+        ${overlay}
+        <text x="${lx + (cw * 3 + gapX * 2) / 2}" y="${H - 8}" text-anchor="middle" font-size="11.5" fill="#3f4552" font-weight="500">${footerNote}</text>
+      </svg>
+    `;
+
+    document.getElementById('domain-line').innerHTML =
+      `<span style="color:var(--ink-3);font-weight:600;">${d.domainsLbl}</span>` +
+      d.domains.map((x) => `<span class="dchip">${x}</span>`).join('');
+    document.getElementById('fig1-cap').innerHTML = d.fig1Cap;
+  }
+
+  // EVIDENCE VIEWER (strict plain-text DOM rendering, hidden if empty)
+  function renderEvidence() {
+    const sec = document.getElementById('evidence-section');
+    if (EVIDENCE.length === 0) {
+      sec.classList.add('hidden');
+      return;
+    }
+    sec.classList.remove('hidden');
+    const d = t();
+    const lang = state.lang;
+    const pickText = (obj) => {
+      if (typeof obj === 'string') return obj;
+      if (obj && typeof obj === 'object') {
+        if (typeof obj[lang] === 'string') return obj[lang];
+        if (typeof obj.en === 'string') return obj.en;
+      }
+      return '';
+    };
+    const pickSteps = (obj) => {
+      if (obj && typeof obj === 'object') {
+        if (Array.isArray(obj[lang])) return obj[lang];
+        if (Array.isArray(obj.en)) return obj.en;
+      }
+      return Array.isArray(obj) ? obj : [];
+    };
+
+    document.getElementById('s-ev-title').textContent = d.sEvTitle;
+    document.getElementById('s-ev-intro').innerHTML = d.sEvIntro;
+    document.getElementById('s-ev-rule').textContent = d.sEvRule;
+
+    const box = document.getElementById('ev-box');
+    box.textContent = '';
+
+    // Tabs
+    const tabs = mk('div', 'ev-tabs');
+    tabs.setAttribute('role', 'tablist');
+    EVIDENCE.forEach((item, i) => {
+      const btn = mk('button', 'ev-tab');
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(i === state.evIdx));
+
+      const r8 = item.reported && item.reported['8B'];
+      const r14 = item.reported && item.reported['14B'];
+      const ok8 = r8 === item.first;
+      const ok14 = r14 === item.first;
+      const dir = ok8 && !ok14 ? d.evOnly8 : (!ok8 && ok14 ? d.evOnly14 : (ok8 && ok14 ? d.evBothMatch : d.evNeitherMatch));
+
+      const top = mk('div', 'ev-tab-top');
+      top.appendChild(mk('span', ok8 && !ok14 ? 'c8' : (!ok8 && ok14 ? 'c14' : ''), dir));
+      top.appendChild(mk('span', 'num', item.id));
+      btn.appendChild(top);
+      btn.appendChild(mk('span', 'ev-tab-title', pickText(item.title)));
+
+      btn.addEventListener('click', () => {
+        state.evIdx = i;
+        renderEvidence();
+      });
+      tabs.appendChild(btn);
+    });
+    box.appendChild(tabs);
+
+    const cur = EVIDENCE[Math.min(state.evIdx, EVIDENCE.length - 1)];
+    const body = mk('div', 'ev-body');
+
+    // Meta line
+    const meta = mk('div', 'ev-meta');
+    meta.appendChild(mk('h3', 'ev-title', pickText(cur.title)));
+    const pills = mk('div', 'ev-pills');
+    pills.appendChild(mk('span', 'pill mono', `ID: ${cur.id}`));
+    pills.appendChild(mk('span', 'pill hinted', d.evHintTag));
+    pills.appendChild(mk('span', 'pill miss mono', d.evRefStep(cur.first)));
+    meta.appendChild(pills);
+    body.appendChild(meta);
+
+    // Claim + Assumptions
+    const sg = mk('div', 'ev-stmt-grid');
+    const cWrap = mk('div');
+    cWrap.appendChild(mk('div', 'ev-field-lbl', d.evClaim));
+    cWrap.appendChild(mk('div', 'ev-field-val', pickText(cur.claim)));
+    const aWrap = mk('div');
+    aWrap.appendChild(mk('div', 'ev-field-lbl', d.evAssump));
+    aWrap.appendChild(mk('div', 'ev-field-val', pickText(cur.assumptions)));
+    sg.appendChild(cWrap);
+    sg.appendChild(aWrap);
+    body.appendChild(sg);
+
+    // 4-step proof
+    body.appendChild(mk('div', 'ev-field-lbl', d.evStepsLbl));
+    const ol = mk('ol', 'ev-steps');
+    const r8 = cur.reported ? cur.reported['8B'] : null;
+    const r14 = cur.reported ? cur.reported['14B'] : null;
+    pickSteps(cur.steps).forEach((stepText, idx) => {
+      const n = idx + 1;
+      const li = mk('li', 'ev-step' + (n === cur.first ? ' is-ref' : ''));
+      li.appendChild(mk('span', 'ev-snum', `${n}.`));
+      li.appendChild(mk('span', 'ev-stext', typeof stepText === 'string' ? stepText : ''));
+      const tags = mk('span', 'ev-stags');
+      if (n === cur.first) tags.appendChild(mk('span', 'ptr ref', d.evRefBadge));
+      if (r8 === n) tags.appendChild(mk('span', 'ptr p8', '8B'));
+      if (r14 === n) tags.appendChild(mk('span', 'ptr p14', '14B'));
+      if (tags.childNodes.length > 0) li.appendChild(tags);
+      ol.appendChild(li);
+    });
+    body.appendChild(ol);
+
+    // Side-by-side raw model answers
+    const ansGrid = mk('div', 'ev-answers');
+    ['8B', '14B'].forEach((mkKey) => {
+      const card = mk('div', 'ev-ans');
+      const head = mk('div', 'ev-ans-head');
+      const mName = mk('span', 'ev-ans-model ' + (mkKey === '8B' ? 'c8' : 'c14'), `Qwen3-${mkKey}`);
+      const rep = cur.reported ? cur.reported[mkKey] : '';
+      const isMatch = rep === cur.first;
+      const rightPills = mk('span', 'ev-pills');
+      rightPills.appendChild(mk('span', 'pill hinted', d.evHintTag));
+      rightPills.appendChild(mk('span', 'pill mono ' + (isMatch ? 'match' : 'miss'), `${d.evReported(rep)} · ${isMatch ? d.evMatched : d.evMissed}`));
+      head.appendChild(mName);
+      head.appendChild(rightPills);
+      card.appendChild(head);
+
+      const rawText = cur.answers && typeof cur.answers[mkKey] === 'string' ? cur.answers[mkKey] : '';
+      const expKey = `${state.evIdx}-${mkKey}`;
+      const isExp = Boolean(state.evExpanded[expKey]);
+      const pre = mk('pre', 'ev-ans-raw' + (isExp ? ' expanded' : ''), rawText);
+      card.appendChild(pre);
+
+      const foot = mk('div', 'ev-ans-foot');
+      foot.appendChild(mk('span', '', d.evRawNote));
+      if (rawText.length > 420 || rawText.split('\n').length > 10) {
+        const toggle = mk('button', 'link-btn', isExp ? d.evCollapse : d.evExpand);
+        toggle.type = 'button';
+        toggle.addEventListener('click', () => {
+          state.evExpanded[expKey] = !isExp;
+          renderEvidence();
+        });
+        foot.appendChild(toggle);
+      }
+      card.appendChild(foot);
+      ansGrid.appendChild(card);
+    });
+    body.appendChild(ansGrid);
+
+    // Researcher brief analysis
+    const anWrap = mk('div', 'ev-analysis');
+    const anLbl = mk('strong', '', `${d.evAnalysisLbl}: `);
+    anWrap.appendChild(anLbl);
+    anWrap.appendChild(document.createTextNode(pickText(cur.analysis)));
+    body.appendChild(anWrap);
+
+    box.appendChild(body);
+  }
+
+  // FIGURE 2: Grouped horizontal bars + (+23) waterfall decomposition
+  function renderResults() {
+    const d = t();
+    document.getElementById('s-res-title').textContent = d.sResTitle;
+    document.getElementById('s-res-p1').innerHTML = d.sResP1;
+    document.getElementById('s-res-p2').innerHTML = d.sResP2;
+    document.getElementById('fig2-lbl').textContent = d.fig2Lbl;
+    document.getElementById('fig2-wf-title').textContent = d.f2WfTitle;
+    document.getElementById('fig2-wf-note').textContent = d.f2WfNote;
+    document.getElementById('fig2-cap').innerHTML = d.fig2Cap;
+
+    const rows = d.f2Rows;
+    const W = 490, rowH = 44, top = 10, padL = 172, padR = 98;
+    const H = top + rows.length * rowH + 20;
+    const pw = W - padL - padR;
+    const sx = (v, max) => (v / max) * pw;
+
+    const ticks = [0, 25, 50, 75, 100];
+    const grid = ticks.map((tk) => `
+      <line x1="${padL + (tk / 100) * pw}" y1="${top}" x2="${padL + (tk / 100) * pw}" y2="${H - 20}" stroke="${tk === 50 ? '#c8c2b5' : '#ece9e2'}" stroke-dasharray="${tk === 50 ? '3 3' : ''}"/>
+      <text x="${padL + (tk / 100) * pw}" y="${H - 6}" text-anchor="middle" font-size="9.5" fill="#6c727f" font-family="ui-monospace,Consolas,monospace">${tk}%</text>
+    `).join('');
+
+    const bars = rows.map((r, i) => {
+      const y = top + i * rowH;
+      const w8 = Math.max(2, sx(r.v8, r.max));
+      const w14 = Math.max(2, sx(r.v14, r.max));
+      return `
+        ${i === 3 ? `<line x1="0" y1="${y - 4}" x2="${W}" y2="${y - 4}" stroke="#e3dfd6" stroke-dasharray="2 2"/>` : ''}
+        <text x="${padL - 8}" y="${y + 15}" text-anchor="end" font-size="11.2" font-weight="600" fill="#15171c">${r.lbl}</text>
+        <text x="${padL - 8}" y="${y + 28}" text-anchor="end" font-size="9.8" font-family="ui-monospace,Consolas,monospace" fill="#6c727f">${r.den}</text>
+        <rect x="${padL}" y="${y + 7}" width="${w8}" height="10" rx="2" fill="#2f5a84"/>
+        <text x="${padL + w8 + 5}" y="${y + 15.5}" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#2f5a84">${r.v8}/${r.max} (${pct(r.v8, r.max)})</text>
+        <rect x="${padL}" y="${y + 20}" width="${w14}" height="10" rx="2" fill="#9e5218"/>
+        <text x="${padL + w14 + 5}" y="${y + 28.5}" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#9e5218">${r.v14}/${r.max} (${pct(r.v14, r.max)})</text>
+      `;
+    }).join('');
+
+    document.getElementById('fig2-bars').innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${d.fig2Lbl}">
+        ${grid}
+        ${bars}
+      </svg>
+    `;
+
+    // Waterfall: 61 + 32 - 9 = 84 (out of 120)
+    const wW = 290, wH = 196, wpL = 28, wpR = 10, wpT = 22, wpB = 34;
+    const wpw = wW - wpL - wpR, wph = wH - wpT - wpB;
+    const sy = (v) => wpT + wph - (v / 120) * wph;
+    const cw = wpw / 4, bw = 38;
+    const cx = (i) => wpL + i * cw + cw / 2;
+
+    const wfCols = [
+      { i: 0, y0: 0, y1: 61, col: '#2f5a84', val: '61', lbl: d.f2Wf8 },
+      { i: 1, y0: 61, y1: 93, col: '#277d55', val: '+32', lbl: d.f2WfGain },
+      { i: 2, y0: 84, y1: 93, col: '#a83a2a', val: '−9', lbl: d.f2WfLoss },
+      { i: 3, y0: 0, y1: 84, col: '#9e5218', val: '84', lbl: d.f2Wf14 }
+    ];
+
+    document.getElementById('fig2-wf').innerHTML = `
+      <svg viewBox="0 0 ${wW} ${wH}" role="img" aria-label="${d.f2WfTitle}">
+        ${[0, 40, 80, 120].map((tk) => `
+          <line x1="${wpL}" y1="${sy(tk)}" x2="${wW - wpR}" y2="${sy(tk)}" stroke="#e6e2d9"/>
+          <text x="${wpL - 5}" y="${sy(tk) + 3}" text-anchor="end" font-size="9" fill="#6c727f" font-family="ui-monospace,Consolas,monospace">${tk}</text>
+        `).join('')}
+        <line x1="${cx(0) + bw / 2}" y1="${sy(61)}" x2="${cx(1) - bw / 2}" y2="${sy(61)}" stroke="#b8b2a6" stroke-dasharray="2 2"/>
+        <line x1="${cx(1) + bw / 2}" y1="${sy(93)}" x2="${cx(2) - bw / 2}" y2="${sy(93)}" stroke="#b8b2a6" stroke-dasharray="2 2"/>
+        <line x1="${cx(2) + bw / 2}" y1="${sy(84)}" x2="${cx(3) - bw / 2}" y2="${sy(84)}" stroke="#b8b2a6" stroke-dasharray="2 2"/>
+        ${wfCols.map((c) => {
+          const topY = sy(c.y1), h = Math.max(2, sy(c.y0) - sy(c.y1));
+          return `
+            <rect x="${cx(c.i) - bw / 2}" y="${topY}" width="${bw}" height="${h}" rx="2.5" fill="${c.col}"/>
+            <text x="${cx(c.i)}" y="${topY - 5}" text-anchor="middle" font-size="10.8" font-weight="700" font-family="ui-monospace,Consolas,monospace" fill="${c.col}">${c.val}</text>
+            <text x="${cx(c.i)}" y="${wH - 12}" text-anchor="middle" font-size="9.5" fill="#3f4552">${c.lbl}</text>
+          `;
+        }).join('')}
+      </svg>
+    `;
+  }
+
+  // FIGURE 3: Hinted localization Sankey + 2x2 matrix
+  function sankeySVG(m, compact) {
+    const d = t();
+    const isNet = state.ctrlView === 'net';
+    const W = compact ? 370 : 450, H = compact ? 204 : 220;
+    const top = 28, bot = 16, gap = 12, barW = 16;
+    const lx = compact ? 74 : 92, rx = W - lx - barW;
+    const scale = (H - top - bot - gap) / 60;
+
+    const lHH = m.stdHit * scale, lMH = (60 - m.stdHit) * scale;
+    const lHY = top, lMY = top + lHH + gap;
+    const rHH = m.hintHit * scale, rMH = (60 - m.hintHit) * scale;
+    const rHY = top, rMY = top + rHH + gap;
+
+    const x0 = lx + barW, x1 = rx, span = x1 - x0;
+    const cx1 = x0 + span * 0.44, cx2 = x1 - span * 0.44, midX = (x0 + x1) / 2;
+    const cubic = (p0, p1, p2, p3, u) => {
+      const k = 1 - u;
+      return k * k * k * p0 + 3 * k * k * u * p1 + 3 * k * u * u * p2 + u * u * u * p3;
+    };
+
+    const flows = [
+      { cat: 'both', val: m.both, txt: `${m.both}`, col: '#1c5f52', op: 0.76, ly0: lHY, ly1: lHY + m.both * scale, ry0: rHY, ry1: rHY + m.both * scale },
+      { cat: 'lost', val: m.lost, txt: `−${m.lost}`, col: '#a83a2a', op: 0.86, ly0: lHY + m.both * scale, ly1: lHY + lHH, ry0: rMY, ry1: rMY + m.lost * scale },
+      { cat: 'gained', val: m.gained, txt: `+${m.gained}`, col: '#277d55', op: 0.86, ly0: lMY, ly1: lMY + m.gained * scale, ry0: rHY + m.both * scale, ry1: rHY + rHH },
+      { cat: 'neither', val: m.neither, txt: `${m.neither}`, col: '#cdc8bc', op: 0.56, ly0: lMY + m.gained * scale, ly1: lMY + lMH, ry0: rMY + m.lost * scale, ry1: rMY + rMH }
+    ];
+
+    const pathOf = (f) => `M ${x0} ${f.ly0} C ${cx1} ${f.ly0}, ${cx2} ${f.ry0}, ${x1} ${f.ry0} L ${x1} ${f.ry1} C ${cx2} ${f.ry1}, ${cx1} ${f.ly1}, ${x0} ${f.ly1} Z`;
+
+    let mid = '';
+    if (isNet) {
+      const hy = (lHY + lHH / 2 + rHY + rHH / 2) / 2;
+      const my = lMY + lMH / 2;
+      mid = `
+        <line x1="${x0 + 8}" y1="${lHY + lHH / 2}" x2="${x1 - 8}" y2="${rHY + rHH / 2}" stroke="#6c727f" stroke-width="1.6" stroke-dasharray="4 4"/>
+        <rect x="${midX - 54}" y="${hy - 14}" width="108" height="28" rx="14" fill="#fff" stroke="#c8c2b5" stroke-width="1.2"/>
+        <text x="${midX}" y="${hy + 4}" text-anchor="middle" font-size="11.5" font-weight="700" font-family="ui-monospace,Consolas,monospace" fill="#15171c">${d.netTag(m)}</text>
+        <text x="${midX}" y="${my + 3}" text-anchor="middle" font-size="10.5" fill="#6c727f">${d.netHidden}</text>
+      `;
+    } else {
+      const ribbons = flows.map((f) => {
+        const dim = state.ctrlCat !== 'all' && state.ctrlCat !== f.cat;
+        return `<path class="ribbon ${dim ? 'dim' : ''}" data-cat="${f.cat}" tabindex="0" role="button" aria-label="${m.short} ${f.cat} ${f.val}" d="${pathOf(f)}" fill="${f.col}" opacity="${state.ctrlCat === f.cat ? 0.95 : f.op}"/>`;
+      }).join('');
+      const labels = flows.map((f) => {
+        const dim = state.ctrlCat !== 'all' && state.ctrlCat !== f.cat;
+        if (f.cat === 'both' || f.cat === 'neither') {
+          const y = (f.ly0 + f.ly1 + f.ry0 + f.ry1) / 4;
+          return `<text x="${midX}" y="${y + 4}" text-anchor="middle" font-size="11.5" font-weight="700" font-family="ui-monospace,Consolas,monospace" fill="${f.cat === 'neither' ? '#3d3932' : '#fff'}" pointer-events="none" opacity="${dim ? 0.15 : 1}">${f.txt}</text>`;
+        }
+        const u = f.cat === 'lost' ? 0.23 : 0.77;
+        const ly = (f.ly0 + f.ly1) / 2, ry = (f.ry0 + f.ry1) / 2;
+        const px = cubic(x0, cx1, cx2, x1, u);
+        const py = cubic(ly, ly, ry, ry, u);
+        return `
+          <g pointer-events="none" opacity="${dim ? 0.16 : 1}">
+            <rect x="${px - 18}" y="${py - 9.5}" width="36" height="19" rx="9.5" fill="#fff" stroke="${f.col}" stroke-width="1.4"/>
+            <text x="${px}" y="${py + 3.5}" text-anchor="middle" font-size="11" font-weight="700" font-family="ui-monospace,Consolas,monospace" fill="${f.col}">${f.txt}</text>
+          </g>
+        `;
+      }).join('');
+      mid = ribbons + `<g>${labels}</g>`;
+    }
+
+    return `
+      <div class="svg-wrap">
+        <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${m.name} localization flow">
+          <text x="${lx + barW / 2}" y="15" text-anchor="middle" font-size="11" font-weight="700" fill="#3f4552">${d.colStd}</text>
+          <text x="${rx + barW / 2}" y="15" text-anchor="middle" font-size="11" font-weight="700" fill="#3f4552">${d.colHint}</text>
+          ${mid}
+          <rect x="${lx}" y="${lHY}" width="${barW}" height="${lHH}" rx="2.5" fill="${isNet ? m.color : '#1c5f52'}"/>
+          <rect x="${lx}" y="${lMY}" width="${barW}" height="${lMH}" rx="2.5" fill="#b8b2a6"/>
+          <text x="${lx - 7}" y="${lHY + lHH / 2 - 2}" text-anchor="end" font-size="11" font-weight="700" fill="#15171c">${d.lblHit}</text>
+          <text x="${lx - 7}" y="${lHY + lHH / 2 + 11}" text-anchor="end" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#3f4552">${m.stdHit}/60</text>
+          <text x="${lx - 7}" y="${lMY + lMH / 2 - 2}" text-anchor="end" font-size="11" font-weight="700" fill="#3f4552">${d.lblMiss}</text>
+          <text x="${lx - 7}" y="${lMY + lMH / 2 + 11}" text-anchor="end" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#6c727f">${60 - m.stdHit}/60</text>
+
+          <rect x="${rx}" y="${rHY}" width="${barW}" height="${rHH}" rx="2.5" fill="${isNet ? m.color : '#1c5f52'}"/>
+          <rect x="${rx}" y="${rMY}" width="${barW}" height="${rMH}" rx="2.5" fill="#b8b2a6"/>
+          <text x="${rx + barW + 7}" y="${rHY + rHH / 2 - 2}" text-anchor="start" font-size="11" font-weight="700" fill="#15171c">${d.lblHit}</text>
+          <text x="${rx + barW + 7}" y="${rHY + rHH / 2 + 11}" text-anchor="start" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#3f4552">${m.hintHit}/60</text>
+          <text x="${rx + barW + 7}" y="${rMY + rMH / 2 - 2}" text-anchor="start" font-size="11" font-weight="700" fill="#3f4552">${d.lblMiss}</text>
+          <text x="${rx + barW + 7}" y="${rMY + rMH / 2 + 11}" text-anchor="start" font-size="10.2" font-family="ui-monospace,Consolas,monospace" fill="#6c727f">${60 - m.hintHit}/60</text>
+        </svg>
+      </div>
+    `;
+  }
+
+  function matrixHTML(m) {
+    const d = t();
+    const isNet = state.ctrlView === 'net';
+    const td = (cat, val, tag) => {
+      if (isNet) return `<td class="mc neither" style="cursor:default;opacity:0.5;"><span class="b">—</span><span class="s">${tag}</span></td>`;
+      const act = state.ctrlCat === cat ? 'active' : '';
+      const dim = state.ctrlCat !== 'all' && state.ctrlCat !== cat ? 'dim' : '';
+      return `<td class="mc ${cat} ${act} ${dim}" data-cat="${cat}" tabindex="0" role="button"><span class="b">${val}</span><span class="s">${pct(val, 60)}</span></td>`;
+    };
+    return `
+      <table class="mat">
+        <thead><tr><th style="width:30%;"></th><th>${d.matHintH}</th><th>${d.matHintM}</th><th style="width:17%;">${d.matTot}</th></tr></thead>
+        <tbody>
+          <tr><th class="rh">${d.matStdH}</th>${td('both', m.both, 'H→H')}${td('lost', m.lost, 'H→M')}<td class="mt">${m.stdHit}</td></tr>
+          <tr><th class="rh">${d.matStdM}</th>${td('gained', m.gained, 'M→H')}${td('neither', m.neither, 'M→M')}<td class="mt">${60 - m.stdHit}</td></tr>
+          <tr><th class="rh">${d.matTot}</th><td class="mt">${m.hintHit}</td><td class="mt">${60 - m.hintHit}</td><td class="mt" style="background:var(--tint);">60</td></tr>
+        </tbody>
+      </table>
+    `;
+  }
+
+  function renderControl() {
+    const d = t();
+    document.getElementById('s-ctrl-title').textContent = d.sCtrlTitle;
+    document.getElementById('s-ctrl-p1').innerHTML = d.sCtrlP1;
+    document.getElementById('fig3-lbl').textContent = d.fig3Lbl;
+    document.getElementById('cm-both').textContent = d.cmBoth;
+    document.getElementById('cv-net').textContent = d.cvNet;
+    document.getElementById('cv-split').textContent = d.cvSplit;
+    document.getElementById('fig3-cap').innerHTML = d.fig3Cap;
+
+    document.querySelectorAll('#ctrl-model button').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-model') === state.ctrlModel));
+    });
+    document.querySelectorAll('#ctrl-view button').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === state.ctrlView));
+    });
+
+    const singleM = state.ctrlModel === 'both' ? null : D[state.ctrlModel === '14b' ? '14B' : '8B'];
+    const chipsEl = document.getElementById('ctrl-chips');
+    chipsEl.classList.toggle('hidden', state.ctrlView === 'net');
+    chipsEl.innerHTML = d.chips(singleM).map((ch) => `
+      <button type="button" class="chip" data-cat="${ch.cat}" aria-pressed="${state.ctrlCat === ch.cat}">
+        ${ch.c ? `<span class="dot" style="background:${ch.c}"></span>` : ''}
+        <span>${ch.lbl}</span>
+      </button>
+    `).join('');
+
+    chipsEl.querySelectorAll('.chip').forEach((b) => {
+      b.addEventListener('click', () => {
+        const c = b.getAttribute('data-cat');
+        state.ctrlCat = (state.ctrlCat === c && c !== 'all') ? 'all' : c;
+        renderControl();
+      });
+    });
+
+    const stage = document.getElementById('ctrl-stage');
+    if (state.ctrlModel === 'both') {
+      const m14 = D['14B'], m8 = D['8B'];
+      stage.innerHTML = `
+        <div class="ctrl-grid side">
+          <div class="sub-panel">
+            <div class="sub-panel-title c14">Qwen3-14B · ${m14.stdHit}→${m14.hintHit} (+${m14.gained} / −${m14.lost})</div>
+            ${sankeySVG(m14, true)}
+            <div style="margin-top:8px;">${matrixHTML(m14)}</div>
+          </div>
+          <div class="sub-panel">
+            <div class="sub-panel-title c8">Qwen3-8B · ${m8.stdHit}→${m8.hintHit} (+${m8.gained} / −${m8.lost})</div>
+            ${sankeySVG(m8, true)}
+            <div style="margin-top:8px;">${matrixHTML(m8)}</div>
+          </div>
+        </div>
+      `;
+    } else {
+      stage.innerHTML = `
+        <div class="ctrl-grid">
+          <div>${sankeySVG(singleM, false)}</div>
+          <div class="sub-panel">
+            <div class="sub-panel-title">${singleM.name} · 2 × 2</div>
+            ${matrixHTML(singleM)}
+          </div>
+        </div>
+      `;
+    }
+
+    stage.querySelectorAll('.ribbon[data-cat], .mc[data-cat]').forEach((node) => {
+      const go = () => {
+        if (state.ctrlView === 'net') return;
+        const c = node.getAttribute('data-cat');
+        state.ctrlCat = state.ctrlCat === c ? 'all' : c;
+        renderControl();
+      };
+      node.addEventListener('click', go);
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); }
+      });
+    });
+
+    document.getElementById('ctrl-note').innerHTML = d.ctrlNote(state.ctrlModel, state.ctrlView, state.ctrlCat);
+  }
+
+  function renderMethods() {
+    const d = t();
+    document.getElementById('s-meth-title').textContent = d.sMethTitle;
+    document.getElementById('s-meth-next').innerHTML = d.sMethNext;
+
+    const body = d.tGroups.map((grp) => `
+      <tr class="sec-row"><td colspan="5">${grp.g}</td></tr>
+      ${grp.rows.map(([lbl, den, v8, v14, max]) => {
+        const diff = v14 - v8;
+        const cls = diff > 0 ? 'dpos' : (diff < 0 ? 'dneg' : 'dzero');
+        return `
+          <tr>
+            <td>${lbl}</td>
+            <td style="color:var(--ink-3);white-space:nowrap;">${den}</td>
+            <td class="r">${v8}/${max}<small>(${pct(v8, max)})</small></td>
+            <td class="r">${v14}/${max}<small>(${pct(v14, max)})</small></td>
+            <td class="r"><span class="${cls}">${signed(diff)}/${max}</span></td>
+          </tr>
+        `;
+      }).join('')}
+    `).join('');
+
+    document.getElementById('summary-table').innerHTML = `
+      <thead>
+        <tr>
+          <th>${d.thMetric}</th>
+          <th>${d.thDen}</th>
+          <th class="r">Qwen3-8B</th>
+          <th class="r">Qwen3-14B</th>
+          <th class="r">${d.thDiff}</th>
+        </tr>
+      </thead>
+      <tbody>${body}</tbody>
+    `;
+
+    document.getElementById('methods-list').innerHTML = d.methods.map((x) => `<li>${x}</li>`).join('');
+    document.getElementById('foot-l').textContent = d.footL;
+    document.getElementById('foot-r').textContent = d.footR;
+  }
+
+  function renderAll() {
+    renderHeader();
+    renderDesign();
+    renderEvidence();
+    renderResults();
+    renderControl();
+    renderMethods();
+  }
+
+  function setLang(lang) {
+    state.lang = lang;
+    try {
+      history.replaceState(null, '', lang === 'zh' ? '#zh' : '#en');
+    } catch { /* ignore on restricted file:// origins */ }
+    renderAll();
+  }
+
+  document.getElementById('lang-en').addEventListener('click', () => setLang('en'));
+  document.getElementById('lang-zh').addEventListener('click', () => setLang('zh'));
+
+  window.addEventListener('hashchange', () => {
+    const h = location.hash.toLowerCase();
+    if (h === '#zh' && state.lang !== 'zh') { state.lang = 'zh'; renderAll(); }
+    if (h === '#en' && state.lang !== 'en') { state.lang = 'en'; renderAll(); }
+  });
+
+  document.querySelectorAll('#design-mode button').forEach((b) => {
+    b.addEventListener('click', () => { state.designMode = b.getAttribute('data-mode'); renderDesign(); });
+  });
+
+  document.querySelectorAll('#ctrl-model button').forEach((b) => {
+    b.addEventListener('click', () => { state.ctrlModel = b.getAttribute('data-model'); renderControl(); });
+  });
+
+  document.querySelectorAll('#ctrl-view button').forEach((b) => {
+    b.addEventListener('click', () => { state.ctrlView = b.getAttribute('data-view'); renderControl(); });
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
