@@ -4,7 +4,7 @@
 
 Independent student project inspired by [MathDB](https://mathdb.com)
 
-[**Two-page brief**](docs/proof-checking.pdf) · [**Interactive examples**](https://williamjoe-hub.github.io/frontier/) · [中文简报](docs/proof-checking-zh.pdf) · [中文演示](https://williamjoe-hub.github.io/frontier/#zh)
+[**Two-page brief**](https://williamjoe-hub.github.io/frontier/proof-checking.pdf) · [**Interactive examples**](https://williamjoe-hub.github.io/frontier/) · [中文简报](https://williamjoe-hub.github.io/frontier/proof-checking-zh.pdf) · [中文演示](https://williamjoe-hub.github.io/frontier/#zh)
 
 I changed one assumption while keeping the theorem true and the proof text identical. Can a model identify the first step that breaks and give a counterexample that satisfies the new assumptions?
 
