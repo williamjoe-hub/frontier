@@ -2,7 +2,7 @@
 
 **Zijia Qiao** · Computer Science, University of Science and Technology of China
 
-Independent student project in mathematical reasoning
+Independent study of how language models check mathematical proofs
 
 [**Two-page brief**](docs/proof-checking.pdf) · [**Interactive examples**](https://williamjoe-hub.github.io/frontier/) · [中文简报](docs/proof-checking-zh.pdf) · [中文演示](https://williamjoe-hub.github.io/frontier/#zh)
 
@@ -39,7 +39,7 @@ The [interactive demo](https://williamjoe-hub.github.io/frontier/) includes six 
 - [Lorentzian cubics](audit/examples/G.md) · Does the proposed polynomial satisfy the premise?
 - [Slice rank](audit/examples/C.md) · Which index must be smaller for the determinant argument to work?
 
-**A follow-up experiment.** Start with a formerly open problem and isolate one inference from its published proof. Change a single assumption and ask for a counterexample to the failed inference that a short program can verify.
+**A next experiment.** Start with a formerly open problem and isolate one inference from its published proof. Change a single assumption and ask for a counterexample to the failed inference that a short program can verify.
 
 ## Reproduce the checks
 
